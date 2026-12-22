@@ -3,7 +3,8 @@
 A small computer at each site (the **box**) runs the Bin to Bottle agent. It reads PLCs, temperature modules
 and OPC UA servers on the plant network and sends the readings to that company's own database. It is **read
 only**: the agent has no code that writes to equipment, the PLC libraries' write commands are switched off on
-every connection, and a test fails the build if a write call ever appears.
+every connection, and a test fails if the drivers ever call anything that isn't on a short list of read commands. GitHub
+runs it on every change.
 
 ```
  Plant network (PLCs, I/O)                    Office network / internet
@@ -139,8 +140,12 @@ Connected equipment, and the box closes it again when the time is up. Someone on
 ```
 
 - **What the tunnel can reach:** support people can reach a box's SSH port (and ping it). Boxes can't reach each
-  other or support people, and nothing reaches the plant network behind a box. That's enforced twice: by the hub's
-  firewall, and by each box, which only accepts traffic from the support addresses.
+  other or support people. That's enforced twice: by the hub's firewall, and by each box, which only accepts traffic
+  from the support addresses.
+- **What a support person can reach:** once logged in, they are on a computer wired to the plant network, with full
+  rights on it (`install.sh --support` gives `b2b` sudo). The agent can't write to a PLC, but a person at that shell
+  could reach one with their own tools. Treat a support login like letting someone stand at the panel: few people, a
+  key each, and only while the customer has it open.
 - **Keys:** each box makes its own WireGuard key; only its public key goes to the hub. Support people do the same.
   SSH on the box takes keys only (no passwords, no root login), for a `b2b` user with the support team's keys.
 - **The hub:** a $4–6 a month Debian server.

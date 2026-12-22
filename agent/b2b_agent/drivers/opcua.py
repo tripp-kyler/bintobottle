@@ -34,15 +34,25 @@ class OPCUADriver(Driver):
         if cred.get("username"):
             c.set_user(cred["username"])
             c.set_password(cred.get("password", ""))
-        c.connect()
+        refuse_writes(c, ("write_values", "set_values"))
+        try:
+            c.connect()
+        except Exception:
+            try:
+                c.disconnect()  # also ends the thread this client started
+            except Exception:
+                pass
+            raise
         self.client = c
 
     def read(self, tags):
         out = {}
         for t in tags:
             try:
-                node = refuse_writes(self.client.get_node(t), ("write_value", "set_value", "write_attribute", "set_attribute", "write_params"))
+                node = refuse_writes(self.client.get_node(t), ("write_value", "set_value", "write_attribute", "set_attribute", "write_params", "call_method"))
                 out[t] = node.read_value()
+            except (ConnectionError, OSError) as e:  # the server went away: let go, so the agent connects again
+                raise ConnectionError(str(e) or "the OPC UA server stopped answering")
             except Exception as e:  # unknown node, bad type, access denied
                 out[t] = ReadError(str(e)[:200])
         return out

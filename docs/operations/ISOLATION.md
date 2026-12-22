@@ -25,8 +25,11 @@ team, GitHub account) and the person operating them, with Claude.
 2. **The database admits one company.** `instance_settings` names the owner. Only that person can create the
    company, only once, and only with the one-time claim code (hashed in the database; the code itself is
    only ever in the welcome email). After that, people join only when an owner or admin adds them.
-3. **Row level security** limits every table to members of the company, and the database (not just the app)
-   checks who may change users, roles and settings.
+3. **Row level security** limits every table to members of the company. Inside a company, the database (not just
+   the app) checks who may change users, roles, what the facility makes, connected equipment and alert settings,
+   and who may delete a photo. The other levels in **Roles and permissions** are applied by the app: they keep
+   screens and buttons away from people, but someone in the company who can write code could still read or
+   change those records. Treat them as guard rails, not as a way to keep prices secret from a signed-in person.
 4. **Public signups are off** in each project, so a stranger can't even create an empty account.
 5. **The practice app has no database at all.** Its policy has no Supabase host, and its data stays on the
    device.

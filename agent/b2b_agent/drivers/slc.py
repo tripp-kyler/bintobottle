@@ -10,8 +10,9 @@ import re
 
 from . import Driver, ReadError, refuse_writes
 
-WORD = re.compile(r"^(?P<t>[NFLBS])(?P<f>\d{1,3}):(?P<e>\d{1,3})$", re.I)
-SIZE = {"N": 2, "B": 2, "S": 2, "F": 4, "L": 4}
+WORD = re.compile(r"^(?P<t>[NFLB])(?P<f>\d{1,3}):(?P<e>\d{1,3})$", re.I)
+SIZE = {"N": 2, "B": 2, "F": 4, "L": 4}
+STATUS = re.compile(r"^S\d*:", re.I)  # the status file is S2 in RSLogix ("S2:1/13"); the library calls it "S:1/13"
 MAX_BYTES = 200   # comfortably inside one PCCC reply
 MAX_GAP = 4       # read a few unwanted elements rather than send another request
 MODELS = {"1761": "MicroLogix 1000", "1762": "MicroLogix 1200", "1763": "MicroLogix 1100", "1764": "MicroLogix 1500",
@@ -39,7 +40,11 @@ class SLCDriver(Driver):
             self.model = None
 
     def _one(self, tag):
-        r = self.plc.read(tag)
+        from pycomm3.exceptions import RequestError
+        try:
+            r = self.plc.read(STATUS.sub("S:", tag.strip()))
+        except RequestError as e:  # an address it can't make sense of: that signal only, not the whole PLC
+            return ReadError(str(e.__cause__ or e)[:200])
         return r.value if not r.error else ReadError(str(r.error))
 
     def read(self, tags):

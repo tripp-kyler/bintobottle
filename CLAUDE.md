@@ -16,7 +16,10 @@
   the signed-in user).
 - `agent/` is the site agent that reads PLCs and probes. It must never write to equipment; `agent/tests` fails
   if a write call appears. `agent/support` and `ops/support-hub` are the remote support tunnel (closed unless the
-  customer opens it from the app). Database tests: `supabase/tests/plc.sql` on a local Postgres with `supabase/tests/stubs.sql`.
+  customer opens it from the app). Database tests: `supabase/tests/plc.sql` and
+  `apply_patch.sql` on a local Postgres with `supabase/tests/stubs.sql`.
+- Every gallon that goes on a TTB report is written with `logOp`, and every tank that ends up empty with `drain`; run
+  `node tests/app.test.js` after touching either. `.github/workflows/tests.yml` runs all tests on pull requests.
 - The guides in `docs/guides` are built into `public/docs` by `node ops/docs/make_docs.js --site public --out public/docs`.
   After changing a button, screen or flow, update the guide that teaches it and rerun the build; it fails when a
   guide names a button or screen that no longer exists or a screenshot can't be taken.

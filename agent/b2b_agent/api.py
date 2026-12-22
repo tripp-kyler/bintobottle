@@ -1,4 +1,5 @@
 """Talks to the company's "agent" edge function. Outgoing HTTPS only; nothing ever connects in to the agent."""
+import http.client
 import json
 import re
 import ssl
@@ -44,5 +45,7 @@ class Api:
             except Exception:
                 msg = str(e)
             raise ApiError(e.code, msg)
+        except (http.client.HTTPException, ValueError) as e:  # cut off part-way, or not from Bin to Bottle at all
+            raise ApiError(0, f"Bin to Bottle's answer didn't come through: {e or type(e).__name__}")
         except (urllib.error.URLError, OSError, TimeoutError) as e:
             raise ApiError(0, f"Can't reach Bin to Bottle: {getattr(e, 'reason', e)}")

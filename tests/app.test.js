@@ -1,0 +1,126 @@
+// Drives the built app's real forms in a browser and checks gallons and TTB totals.
+//   python3 build_index.py src/bin-to-bottle.html && node tests/app.test.js [--site public] [name…]
+// Needs Playwright with Chromium. It opens the practice app only, on an empty company, and never uses the network.
+const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
+let pw; try { pw = require('playwright') } catch (e) { pw = require('/opt/node-tools/node_modules/playwright') }
+const args = process.argv.slice(2), si = args.indexOf('--site'), site = path.resolve(si >= 0 ? args.splice(si, 2)[1] : 'public'), only = args;
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png' };
+const srv = http.createServer((q, r) => { let f = path.join(site, decodeURIComponent(q.url.split(/[?#]/)[0])); if (f.endsWith('/') || !path.extname(f)) f = path.join(f, 'index.html');
+  fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': TYPES[path.extname(f)] || 'text/plain' }); r.end(e ? '' : d) }) });
+
+let page;
+const ev = s => page.evaluate(s => window.eval(s), s);
+const act = (name, data = {}) => ev(`A.${name}(${JSON.stringify(data)})`);
+// fill the open form and press its button; returns the error it shows, or ''
+async function submit(vals = {}) {
+  for (const [k, v] of Object.entries(vals)) {
+    const s = '#f_' + k, tag = await page.$eval(s, e => e.tagName + ':' + e.type).catch(() => { throw new Error('no field ' + k) });
+    if (tag.startsWith('SELECT')) { await page.$eval(s, (e, v) => { if (e.id === 'f_additive' && ![...e.options].some(o => o.value === v)) e.add(new Option(v, v)) }, String(v)); await page.selectOption(s, String(v)) } else if (tag.endsWith('checkbox')) await page.setChecked(s, v); else await page.fill(s, String(v));
+  }
+  await page.click('#sheetForm button[type=submit]'); await page.waitForTimeout(20);
+  return ev(`document.querySelector('#sheet').hidden||document.querySelector('#sheetErr').hidden?'':document.querySelector('#sheetErr').textContent`);
+}
+const ok = async (name, data, vals) => { await act(name, data); assert.equal(await submit(vals), '', name) };
+const refuse = async (re, name, data, vals) => { await act(name, data); assert.match(await submit(vals), re); await ev('closeSheet()') };
+const gal = id => ev(`V('${id}').gal`), near = (a, b, m) => assert(Math.abs(a - b) < 0.02, `${m || ''} got ${a}, want ${b}`);
+// one report figure
+const line = (k, c, period = '2026-10', bond = 'OURS', sec = 'A') => ev(`(GEN++,lineOf(ttb('${bond}','${period}'),'${sec}','${k}','${c}'))`);
+// what the ledger says is on hand must be what the tanks and the shelves hold
+async function balanced(why = '') {
+  const r = await ev(`(()=>{GEN++;const t=ttb('OURS','2026-12'),c=['a','b','c','d','e','f'],s=k=>c.reduce((a,x)=>a+t[k+x],0);return{bulk:s('endA'),tanks:db.vessels.filter(v=>v.lotId&&isWine(L(v.lotId))&&bondOf(L(v.lotId))==='OURS').reduce((a,v)=>a+v.gal,0),
+    cased:s('endB'),shelf:skus().reduce((a,k)=>a+k.onHand*k.galPer,0),low:Math.min(...c.map(x=>Math.min(t['endA'+x],t['endB'+x])))}})()`);
+  near(r.bulk, r.tanks, why + ' bulk against tanks:'); near(r.cased, r.shelf, why + ' packaged against the shelf:'); assert(r.low > -0.02, why + ' a column went below zero: ' + r.low);
+}
+const lot = (id, o = {}) => `db.lots.push({id:'${id}',code:'${id.toUpperCase()}',varietal:'Dabinett',vintage:2026,owner:'OURS',color:'white',state:'juice',kind:'cider',base:'apple',tons:0,abv:null,pH:3.6,TA:6,brix0:12.6,blocks:[],parentId:null,...${JSON.stringify(o)}});`;
+const setup = (js = '') => ev(`db=blankDb('Test Cider','t@x.test');db.facility={types:['cidery'],permits:{},tier:1,configured:true};db.parties.push({id:'cu',type:'customer',name:'Pub'},{id:'ve',type:'vendor',name:'Press Co',bondNo:'BW-9'},{id:'ap',type:'client',name:'Alt Co',bondType:'ap',bondNo:'BW-2'});
+  for(let i=1;i<=6;i++)db.vessels.push({id:'T-0'+i,code:'T-0'+i,cap:3000,kind:'Stainless tank',location:'',lotId:null,gal:0,sensor:''});${js};save();render()`);
+// a finished lot, through the real "Fermentation complete" form
+async function finished(id, tank, g, date = '2026-10-10', x = {}, o = {}) { await ev(lot(id, o) + `Object.assign(V('${tank}'),{lotId:'${id}',gal:${g},needsClean:false});save()`); await ok('complete', { id: tank }, { date, abv: 6.5, ...x }) }
+const pack = (tank, units, sku, date, x = {}) => ok('bottle', { id: tank }, { date, format: 'can12', units, sku, ...x });
+const ship = async (sku, qty, date) => { await ev(`db.sos.push({id:'s${Math.random()}',no:'SO-x',date:'${date}',partyId:'cu',status:'draft',notes:'',lines:[{type:'cased',sku:'${sku}',qty:${qty},unit:'cases',price:1}]});save()`); await act('shipSO', { id: await ev('db.sos.at(-1).id') }); return submit({ date }) };
+const additive = (name, cat, extra = '{}') => `db.additives.push({id:uid('ad'),name:'${name}',rate:8,unit:'pct_vol',cat:'${cat}',tax:CAT_TAX['${cat}']||'none',alcPct:0,...${extra}});`;
+const RASP = additive('Rasp', 'Fruit or fruit juice (not apple or pear)');
+
+const tests = {
+  async 'juice to shipment balances'() {
+    await setup(); await ok('juiceIn', {}, { partyId: 've', product: 'Dabinett juice', gal: 2000, vesselId: 'T-01', brix: 12, date: '2026-10-02' });
+    assert.match(await ev(`view={page:'ttb',id:null,tab:'2026-10'};wineReport()`), /Apples juice<\/td><td class="r num">2,000 gal[\s\S]*Not finished at the end/);
+    await ok('complete', { id: 'T-01' }, { date: '2026-10-20', abv: 6.5 }); near(await line('produced', 'f'), 2000);
+    await ok('transfer', { id: 'T-01' }, { to: 'T-02', gal: 1900, loss: 50, date: '2026-11-03' }); await pack('T-02', 400, 'DB', '2026-11-10', { loss: 10 });
+    assert.equal(await ship('DB', 100, '2026-12-01'), ''); await balanced(); near(await line('begin', 'f', '2026-12'), 2000 - 50 - 900 - 10); near(await line('b_taxpaid', 'f', '2026-12', 'OURS', 'B'), 225) },
+  async 'a later CO2 entry leaves earlier months alone'() {
+    await setup(); await finished('l1', 'T-01', 2000); await ok('labResults', { id: 'l1' }, { co2: 0.75, date: '2026-12-05' });
+    near(await line('produced', 'f'), 2000); near(await line('produced', 'd'), 0); near(await line('classOut', 'f', '2026-12'), 2000); near(await line('endA', 'd', '2026-12'), 2000); near(await line('endA', 'f', '2026-12'), 0); await balanced();
+    await ok('labResults', { id: 'l1' }, { co2: 0.7, date: '2026-10-10' }); near(await line('produced', 'd'), 2000) },
+  async 'fruit added later moves only what is left'() {
+    await setup(RASP); await finished('l1', 'T-01', 1000); await pack('T-01', 200, 'PLAIN', '2026-11-05'); await ok('addAddition', { id: 'T-01' }, { additive: 'Rasp', rate: 10, unit: 'pct_vol', date: '2026-12-02' });
+    near(await gal('T-01'), 605); near(await line('bottled', 'f', '2026-11'), 450); near(await line('classOut', 'f', '2026-12'), 550); near(await line('added', 'a', '2026-12'), 605); near(await line('sweetUsed', 'a', '2026-12'), 550);
+    assert.equal(await ship('PLAIN', 50, '2026-12-10'), ''); near(await line('b_taxpaid', 'f', '2026-12', 'OURS', 'B'), 112.5); await balanced() },
+  async 'fruit in a parent after a blend does not reach the blend'() {
+    await setup(RASP); await finished('l1', 'T-01', 1000); await finished('l2', 'T-02', 700);
+    await act('newBlend'); await ev(`Object.assign(draft,{date:'2026-11-04',lines:[{vesselId:'T-01',gal:300},{vesselId:'T-02',gal:700}],dest:'T-03',code:'BLD'});A.saveBlend()`); near(await gal('T-03'), 1000);
+    await ok('addAddition', { id: 'T-01' }, { additive: 'Rasp', rate: 8, unit: 'pct_vol', date: '2026-12-02' }); assert.equal(await ev(`GEN++;taxClass(db.lots.find(l=>l.code==='BLD'))`), 'f'); near(await line('blendProd', 'a', '2026-11'), 0); await balanced() },
+  async 'blending two classes reports the whole blend, and CO2 is carried'() {
+    await setup(RASP); await finished('l1', 'T-01', 300); await ok('addAddition', { id: 'T-01' }, { additive: 'Rasp', rate: 1, unit: 'pct_vol', addGal: 0, date: '2026-10-11' }); await finished('l2', 'T-02', 700);
+    await act('newBlend'); await ev(`Object.assign(draft,{date:'2026-11-04',lines:[{vesselId:'T-01',gal:300},{vesselId:'T-02',gal:700}],dest:'T-03',code:'BLD'});A.saveBlend()`); near(await line('blendProd', 'a', '2026-11'), 1000); near(await line('blendUsed', 'f', '2026-11'), 700); near(await line('blendUsed', 'a', '2026-11'), 300); await balanced();
+    await setup(); await finished('l1', 'T-01', 1000, '2026-10-10', { co2: 0.75 }); await finished('l2', 'T-02', 1000, '2026-10-10', { co2: 0.75 });
+    await act('newBlend'); await ev(`Object.assign(draft,{date:'2026-11-04',lines:[{vesselId:'T-01',gal:1000},{vesselId:'T-02',gal:1000}],dest:'T-03',code:'FIZZ'});A.saveBlend()`); near(await line('endA', 'd', '2026-11'), 2000); near(await line('blendProd', 'd', '2026-11'), 0) },
+  async 'tax classes'() {
+    await setup(RASP + additive('Lime flavor', 'Flavor containing alcohol') + additive('Vanilla flavor', 'Flavor containing alcohol', '{fruit:false}'));
+    const c = (abv, co2, adds = [], x = {}) => ev(`classify({kind:'cider',base:'apple',abv:${abv},co2:${co2},carb:'forced',tier:1,adds:${JSON.stringify(adds.map(a => ({ additive: a, amount: 1, amountUnit: 'gal' })))},...${JSON.stringify(x)}}).col`);
+    for (const [want, ...a] of [['f', 6.5, 0.5], ['d', 6.5, 0.7], ['a', 6.5, 0.3, ['Rasp']], ['d', 6.5, 0.5, ['Rasp']], ['d', 9, 0.5], ['a', 9, 0.3], ['d', 12, 0.5, [], { kind: 'wine', base: 'grape' }], ['a', 7, 0.5, [], { kind: 'wine', base: 'grape' }], ['a', 7, 0.5, [], { kind: 'mead', base: 'honey' }], ['d', 7, 0.7, [], { kind: 'mead', base: 'honey' }], ['a', 6.5, null, ['Lime flavor']], ['f', 6.5, null, ['Vanilla flavor']], ['b', 17, null]]) assert.equal(await c(...a), want, JSON.stringify(a));
+    const cat = (n, k = 'purée') => ev(`additiveForStock({product:'${n}',cat:'${k}',unit:'gal'}).cat`);
+    assert.match(await cat('Dabinett juice', 'juice'), /^Apple/); assert.match(await cat('Apple raspberry purée'), /^Fruit/); assert.match(await cat('Natural raspberry flavor', 'flavor'), /^Flavor/); assert.match(await cat('Mystery juice', 'juice'), /^Fruit/) },
+  async 'additions can be taken back with their gallons and stock'() {
+    await setup(`db.stock.push({id:'st1',tag:'S-1',product:'Dabinett juice',cat:'juice',unit:'gal',qty:50,left:50,container:'drum',status:'ok',received:'2026-10-01',use:[]})`); await finished('l1', 'T-01', 1000);
+    await ok('useStock', { id: 'st1', v: 'T-01' }, { amt: 50, addGal: 50, date: '2026-11-01' }); near(await gal('T-01'), 1050); near(await line('added', 'f', '2026-11'), 1050); near(await line('sweetUsed', 'f', '2026-11'), 1000); await balanced();
+    await ok('delAddition', { id: await ev('db.additions[0].id') }, { reason: 'Wrong tank' }); near(await gal('T-01'), 1000); assert.equal(await ev('db.stock[0].left'), 50); near(await line('added', 'f', '2026-11'), 0); await balanced() },
+  async 'a work order that adds juice raises the gallons'() {
+    await setup(additive('Apple juice', 'Apple or pear juice')); await finished('l1', 'T-01', 1000, '2026-10-10'); await ev(`newWO({type:'addition',title:'Sweeten',vesselIds:['T-01'],lotId:'l1',gal:1000,items:[calcItem({additive:'Apple juice',rate:5,unit:'pct_vol'},1000)],due:today(),checklist:[]});save()`);
+    await ok('doneWO', { id: await ev('db.workOrders.at(-1).id') }); near(await gal('T-01'), 1050); await balanced() },
+  async 'shipping the same SKU from two lots books each lot'() {
+    await setup(); await finished('l1', 'T-01', 700); await finished('l2', 'T-02', 700, '2026-10-12'); await pack('T-01', 300, 'DJ', '2026-11-01'); await pack('T-02', 300, 'DJ', '2026-11-02');
+    assert.equal(await ship('DJ', 500, '2026-12-01'), ''); assert.deepEqual(await ev(`db.ops.filter(o=>o.kind==='b_taxpaid').map(o=>[o.lotId,o.gal])`), [['l1', 675], ['l2', 450]]); assert.match(await ship('DJ', 101, '2026-12-02'), /Only 100/); await balanced();
+    await finished('l3', 'T-03', 700, '2026-10-12', {}, { owner: 'ap' }); await refuse(/belongs to someone else/, 'bottle', { id: 'T-03' }, { date: '2026-11-03', format: 'can12', units: 10, sku: 'DJ' }) },
+  async 'one case at a time does not drift'() {
+    await setup(); await finished('l1', 'T-01', 1000); await ok('bottle', { id: 'T-01' }, { date: '2026-11-01', format: 'btl750', units: 40, sku: 'B' }); for (let i = 0; i < 40; i++) assert.equal(await ship('B', 1, '2026-12-01'), ''); near(await line('endB', 'f', '2026-12', 'OURS', 'B'), 0); await balanced() },
+  async 'adjusting, dumping back, returns and corrections'() {
+    await setup(); await finished('l1', 'T-01', 1000); await ok('adjustTank', { id: 'T-01' }, { why: 'inv_loss', gal: 12, date: '2026-11-01', note: 'Dipstick' }); await ok('adjustTank', { id: 'T-01' }, { why: 'loss', gal: 8, date: '2026-11-01', note: 'Hose' }); near(await line('inv_loss', 'f', '2026-11'), 12);
+    await pack('T-01', 400, 'X', '2026-11-05'); await ok('fixOp', { id: await ev(`db.ops.find(o=>o.kind==='bottled').id`) }, { n: 40, why: 'Typed 400' }); near(await gal('T-01'), 890); assert.equal(await ev('skus()[0].onHand'), 40); await balanced('after a correction');
+    for (const [why, n, x] of [['b_break', 0.5], ['b_taste', 1], ['b_dump', 10, { to: 'T-01' }], ['b_short', 1], ['b_return', 2], ['b_export', 3]]) await ok('adjustCases', { sku: 'X' }, { why, n, date: '2026-12-01', note: 'x', ...x }); near(await ev('skus()[0].onHand'), 26.5); near(await gal('T-01'), 912.5); await balanced('after case adjustments');
+    await refuse(/only has/, 'adjustTank', { id: 'T-01' }, { why: 'loss', gal: 5000, date: '2026-12-01', note: 'x' }) },
+  async 'received in bond and opening cases'() {
+    await setup(); await ok('bondIn', {}, { partyId: 've', product: 'Bulk cider', abv: 6, gal: 1500, vesselId: 'T-01', date: '2026-11-02' }); near(await line('received', 'f', '2026-11'), 1500);
+    await ok('openingCases', {}, { product: 'Old stock', abv: 6, format: 'can12', units: 100, sku: 'OLD', date: '2026-10-01' }); near(await line('begin', 'f', '2026-10', 'OURS', 'B'), 225); assert.equal(await ship('OLD', 60, '2026-12-01'), ''); await balanced() },
+  async 'topping and barrels'() {
+    await setup(`for(let i=1;i<=3;i++)db.vessels.push({id:'BRL-00'+i,code:'BRL-00'+i,cap:i===3?30:59,kind:'Barrel',location:'',lotId:null,gal:0,oak:'French',cooperage:'x',toast:'M',year:2024})`); await finished('l1', 'T-01', 500);
+    await act('barrelDown'); await ev(`document.querySelectorAll('input[name="f_barrels"]').forEach(x=>x.checked=x.value!=='BRL-003')`); assert.equal(await submit({ per: 59, date: '2026-11-01' }), ''); near(await gal('T-01'), 382);
+    await act('topLot', { id: 'l1' }); assert.equal(await submit({ gal: 2, from: 'T-01', skip: true }), ''); near(await gal('T-01'), 380); await ev(`GEN++`);
+    near(await ev(`ttb('OURS',today().slice(0,7)).A.loss.f`), 2) },
+  async 'the last of a tank is written off'() {
+    await setup(); await finished('l1', 'T-01', 1000); await ok('transfer', { id: 'T-01' }, { to: 'T-02', gal: 999.6, loss: 0, date: '2026-11-01' }); near(await line('loss', 'f', '2026-11'), 0.4); await balanced() },
+  async 'dates and filed periods'() {
+    await setup(); await finished('l1', 'T-01', 1000, '2026-10-10'); await refuse(/finished on/, 'transfer', { id: 'T-01' }, { to: 'T-02', gal: 10, date: '2026-10-01' }); await refuse(/future/, 'transfer', { id: 'T-01' }, { to: 'T-02', gal: 10, date: '2099-01-01' }); await refuse(/less than zero/, 'transfer', { id: 'T-01' }, { to: 'T-02', gal: 10, loss: -5, date: '2026-11-01' });
+    await act('fileTTB', { id: 'OURS', p: '2026-Q4' }); assert.equal(await ev('db.ttbFiled.length'), 0, 'a period that has not ended'); await act('fileTTB', { id: 'OURS', p: '2026-10' }); assert.equal(await ev('db.ttbFiled.length'), 1);
+    await refuse(/marked as filed/, 'transfer', { id: 'T-01' }, { to: 'T-02', gal: 10, date: '2026-10-20' }); await refuse(/marked as filed/, 'labResults', { id: 'l1' }, { co2: 0.8, date: '2026-10-10' }); await ok('transfer', { id: 'T-01' }, { to: 'T-02', gal: 10, date: '2026-11-01' });
+    assert.doesNotMatch(await ev(`view={page:'ttb',id:'OURS',tab:'2026-10'};wineReport()`), /changed since/); await ev(`db.ops.find(o=>o.kind==='produced').gal=900;GEN++`); assert.match(await ev(`wineReport()`), /changed since[\s\S]*filed 1,000\.0, now 900\.0/) },
+  async 'quarters and years add up the months'() {
+    await setup(); await finished('l1', 'T-01', 1000, '2026-10-10'); await finished('l2', 'T-02', 500, '2026-11-10'); near(await line('produced', 'f', '2026-Q4'), 1500); near(await line('produced', 'f', '2026'), 1500); near(await line('begin', 'f', '2026-Q4'), 0); assert.deepEqual(await ev(`['2026-Q4','2026','2026-12','2026-Q1'].map(monthRange)`), [['2026-10-01', '2027-01-01'], ['2026-01-01', '2027-01-01'], ['2026-12-01', '2027-01-01'], ['2026-01-01', '2026-04-01']]) },
+  async 'an import that was worked on cannot be undone'() {
+    await setup(`Object.assign(V('T-01'),{lotId:'l9',gal:500});${lot('l9', { state: 'wine', abv: 6, producedDate: '2026-10-01' })}logOp({date:'2026-10-01',kind:'opening',lotId:'l9',gal:800,ref:'',note:''});db.imports.push({id:'im',target:'lots',added:1,updated:1,entries:[{coll:'lots',id:'l9',before:null},{coll:'vessels',id:'T-01',before:{id:'T-01',code:'T-01',cap:3000,kind:'Stainless tank',lotId:null,gal:0}},{coll:'ops',id:db.ops.at(-1).id,before:null}]});Object.assign(V('T-02'),{lotId:'l9',gal:300})`);
+    await act('importUndo', { id: 'im' }); await act('importUndo', { id: 'im' }); assert.equal(await ev('db.lots.length'), 1); await ev(`Object.assign(V('T-02'),{lotId:null,gal:0})`); await act('importUndo', { id: 'im' }); await act('importUndo', { id: 'im' }); assert.equal(await ev('db.lots.length+db.ops.length'), 0) },
+  async 'press fractions keep what was in the fermenter'() {
+    await setup(RASP + `db.additions.push({id:'a1',date:'2026-10-01',lotId:'l1',vesselIds:['T-01'],items:[{additive:'Rasp',amount:80,amountUnit:'gal'}],ref:''});` + lot('l1', { state: 'must' }) + lot('l2', { parentId: 'l1', startDate: '2026-10-05' }) + lot('l3', { parentId: 'l1', startDate: '2026-09-01' }));
+    assert.deepEqual(await ev(`GEN++,['l2','l3'].map(i=>classAt(Object.assign(L(i),{state:'wine',abv:6}),'2026-11-01'))`), ['a', 'f']) },
+  async 'the sample company opens every page'() {
+    await ev(`db=seed();migrate();practiceReady()`); const bad = await ev(`Object.keys(PAGES).filter(p=>{try{view={page:p,id:null,tab:null};draft=null;render();return false}catch(e){return p+': '+e.message}}).filter(p=>!['soedit','poedit'].includes(p))`); assert.deepEqual(bad, []) },
+};
+
+(async () => {
+  await new Promise(r => srv.listen(0, '127.0.0.1', r)); const url = `http://127.0.0.1:${srv.address().port}/practice/`, br = await pw.chromium.launch();
+  const ctx = await br.newContext({ timezoneId: 'America/Los_Angeles' }); await ctx.route(u => !String(u).startsWith('http://127.0.0.1'), r => r.abort());
+  page = await ctx.newPage(); page.setDefaultTimeout(4000); const errs = []; page.on('pageerror', e => errs.push(e.message)); await page.clock.install({ time: new Date('2026-12-15T10:00:00-08:00') }); await page.goto(url); await page.waitForSelector('#main .page');
+  let bad = 0; for (const [n, f] of Object.entries(tests)) { if (only.length && !only.some(o => n.includes(o))) continue; errs.length = 0;
+    try { await f(); assert.deepEqual(errs, [], 'page errors'); console.log('ok   ' + n) } catch (e) { bad++; console.log('FAIL ' + n + '\n     ' + String(e.message).slice(0, 600).replace(/\n/g, '\n     ')); await ev('closeSheet()').catch(() => {}) } }
+  await br.close(); srv.close(); process.exit(bad ? 1 : 0);
+})();

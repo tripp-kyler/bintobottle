@@ -57,12 +57,14 @@ merged field by field, and a tank's gallons add up both people's changes, so a m
 gallons are never made or lost. When the sum can't be right (below zero, over the brim, or two lots in one
 tank) the app adds a "Check the gallons" task. For any other record the later save wins. Tests:
 `node supabase/tests/sync.test.js`, and `supabase/tests/apply_patch.sql` on a local Postgres with `stubs.sql`.
+`node tests/app.test.js` checks gallons and TTB totals through the real forms. GitHub runs all of them on every pull
+request (`.github/workflows/tests.yml`).
 
 Only owners, admins, or roles with full access to users and roles can change the user list, the roles
 and what the facility makes; the database checks this, not just the app.
 
 Snapshots for recovering from mistakes are kept in `app_state_history`: every hour for 2 days, then
-one a day for 30 days. Photos go to the private `photos` bucket, in a folder per ciderhouse.
+one a day for 30 days, each taken just before a change. To put one back, follow `docs/operations/RESTORE.md`. Photos go to the private `photos` bucket, in a folder per ciderhouse.
 
 ## Setup that only the owner can do
 

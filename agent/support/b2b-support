@@ -11,7 +11,8 @@
 #
 # On request (the default), the tunnel is closed unless someone who can change Setup opens it from the app for up to
 # 72 hours; it closes again when the time is up. The tunnel only carries the support network: this box can reach
-# support people and they can reach its SSH port. It never routes anything else, and other boxes can't reach it.
+# support people and they can reach its SSH port. It never routes anything else, and other boxes can't reach it. A person logged in over it is
+# on this box, though, and this box is on the plant network.
 set -euo pipefail
 WG_DIR=${B2B_WG_DIR:-/etc/wireguard}
 CFG_DIR=${B2B_CFG_DIR:-/etc/b2b-agent}

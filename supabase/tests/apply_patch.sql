@@ -31,5 +31,32 @@ end $$;
 set request.uid = '00000000-0000-0000-0000-0000000000a2';
 do $$ begin perform public.apply_patch(current_setting('test.org')::uuid, '{"up":{"users":[{"id":"u9"}]}}'); raise exception 'SHOULD HAVE FAILED';
   exception when others then if sqlerrm not like 'B2B_PEOPLE%' then raise; end if; end $$;
+-- crew can't wipe what the facility makes, whichever way it is sent
+do $$ declare o uuid := current_setting('test.org'); t text; begin
+  foreach t in array array['{"up":{"facility":[]}}','{"del":{"facility":["x"]}}','{"set":[[["facility"],{}]]}','{"unset":[["facility"]]}'] loop
+    begin perform public.apply_patch(o, t::jsonb); raise exception 'SHOULD HAVE FAILED %', t; exception when others then if sqlerrm not like 'B2B_PEOPLE%' then raise; end if; end;
+  end loop;
+  perform public.apply_patch(o, '{"up":{"next":[]}}');
+  assert (select data->'next'->>'wo' = '5' from app_state where org_id = o), 'counters can''t be replaced by a list';
+  begin perform public.save_state(o, '{}', (select version from app_state where org_id = o)); raise exception 'SHOULD HAVE FAILED'; exception when others then if sqlerrm not like 'B2B_OLD%' then raise; end if; end;
+end $$;
 reset role;
+-- the hourly copy holds the record from before the change
+update app_state_history set saved_at = now() - interval '2 hours' where org_id = :'org';
+set role authenticated;
+select public.apply_patch(:'org', '{"up":{"vessels":[{"id":"T-01","gal":1}]}}') > 0 as ok \gset
+reset role;
+do $$ begin assert (select (data->'vessels'->0->>'gal')::numeric = 700 from app_state_history where org_id = current_setting('test.org')::uuid order by saved_at desc limit 1), 'snapshot is from before the mistake'; end $$;
+-- photos: only the person who took it, or someone who can change Setup, may delete one
+insert into storage.objects (bucket_id, name, owner_id) values ('photos', :'org' || '/a.jpg', '00000000-0000-0000-0000-0000000000a1'), ('photos', :'org' || '/b.jpg', '00000000-0000-0000-0000-0000000000a2'), ('photos', :'org' || '/c.jpg', '00000000-0000-0000-0000-0000000000a2');
+grant usage on schema storage to authenticated; grant all on storage.objects to authenticated;
+set role authenticated;
+delete from storage.objects;
+reset role;
+do $$ begin assert (select count(*) = 1 from storage.objects), 'crew deletes only their own photos'; end $$;
+set request.uid = '00000000-0000-0000-0000-0000000000a1';
+set role authenticated;
+delete from storage.objects;
+reset role;
+do $$ begin assert (select count(*) = 0 from storage.objects), 'the owner can delete any'; end $$;
 select 'apply_patch tests passed' as result;

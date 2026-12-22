@@ -27,7 +27,8 @@ const same = (a: string, b: string) => {
   for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return d === 0;
 };
-const MAX_ATTEMPTS = 10;
+// The code has about 60 random bits, so this only stops a flood. Low limits let a stranger lock the owner out.
+const MAX_ATTEMPTS = 500;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -49,7 +50,7 @@ Deno.serve(async (req) => {
     if (inst.claim_expires && new Date(inst.claim_expires) < new Date()) return json({ error: "That claim code has expired. Ask for a new one." }, 410);
     if (inst.claim_attempts >= MAX_ATTEMPTS) return json({ error: "Too many wrong tries. Ask for a new claim code." }, 429);
     if (!same(String(inst.owner_email ?? "").toLowerCase(), em) || !same(await sha256(cd), inst.claim_hash)) {
-      await admin.from("instance_settings").update({ claim_attempts: inst.claim_attempts + 1 }).eq("id", true);
+      if (same(String(inst.owner_email ?? "").toLowerCase(), em)) await admin.from("instance_settings").update({ claim_attempts: inst.claim_attempts + 1 }).eq("id", true);
       return json({ error: "That email and claim code don't match. Check your welcome email." }, 403);
     }
 
