@@ -9,7 +9,7 @@
 //
 // Email goes through Resend (RESEND_API_KEY) or Postmark (POSTMARK_SERVER_TOKEN), from ALERTS_FROM, e.g.
 // "Bin to Bottle alerts <alerts@yourdomain.com>". Each alert is emailed once; a batch that arrives together goes in
-// one email.
+// one email. If the email provider has trouble, it is tried again after 1, 2, 4 ... minutes for a day.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 const cors = {
@@ -71,19 +71,20 @@ async function sendEmail(to: string[], subject: string, text: string, html: stri
 function wanted(kind: string, st: Record<string, boolean>) {
   if (kind === "high" || kind === "low") return st.out_of_range;
   if (kind === "fault") return st.faults;
-  if (kind === "offline" || kind === "device_down") return st.offline;
-  if (kind === "online" || kind === "device_up") return st.offline && st.recovered;
+  if (kind === "offline" || kind === "device_down" || kind === "stale") return st.offline;
+  if (kind === "online" || kind === "device_up" || kind === "fresh") return st.offline && st.recovered;
   if (kind === "normal") return st.recovered;
   return false;
 }
 
 async function deliver(admin: SupabaseClient) {
-  const { data: pend } = await admin.from("plc_alerts").select("id, org_id, point_id, agent_id, device_id, kind, value, limit_value, at, attempts")
-    .is("emailed_at", null).lt("attempts", 5).order("at").limit(200);
+  // takes the waiting alerts for itself, so two calls at once never email the same one
+  const { data: pend, error: claimErr } = await admin.rpc("plc_claim_alerts");
+  if (claimErr) throw new Error(claimErr.message);
   const byOrg = new Map<string, Alert[]>();
   for (const a of (pend ?? []) as Alert[]) byOrg.set(a.org_id, [...(byOrg.get(a.org_id) ?? []), a]);
   let sent = 0;
-  for (const [org, alerts] of byOrg) {
+  for (const [org, alerts] of byOrg) try {
     const ids = alerts.map((a) => a.id);
     const mark = (row: Record<string, unknown>, which = ids) => admin.from("plc_alerts").update(row).in("id", which);
     const { data: st } = await admin.from("alert_settings").select("*").eq("org_id", org).maybeSingle();
@@ -93,8 +94,8 @@ async function deliver(admin: SupabaseClient) {
     if (skip.length) await mark({ emailed_at: new Date().toISOString(), email_to: 0, email_error: "Not on the list of alerts to email" }, skip);
     if (!keep.length) continue;
     const keepIds = keep.map((a) => a.id);
-    if (!settings.recipients?.length) { await mark({ attempts: 5, email_error: "No one is on the alert list" }, keepIds); continue; }
-    if (!emailSetup()) { await mark({ attempts: 5, email_error: "Email isn't set up on this Bin to Bottle" }, keepIds); continue; }
+    if (!settings.recipients?.length) { await mark({ next_try: "infinity", email_error: "No one is on the alert list" }, keepIds); continue; }
+    if (!emailSetup()) { await mark({ next_try: "infinity", email_error: "Email isn't set up on this Bin to Bottle" }, keepIds); continue; }
     const pids = [...new Set(keep.map((a) => a.point_id).filter(Boolean))] as string[];
     const aids = [...new Set(keep.map((a) => a.agent_id).filter(Boolean))] as string[];
     const dids = [...new Set(keep.map((a) => a.device_id).filter(Boolean))] as string[];
@@ -108,7 +109,10 @@ async function deliver(admin: SupabaseClient) {
     const AG = new Map(((ags ?? []) as { id: string; name: string }[]).map((a) => [a.id, a.name]));
     const DV = new Map(((dvs ?? []) as { id: string; name: string }[]).map((d) => [d.id, d.name]));
     const tz = settings.time_zone || "America/Los_Angeles";
-    const when = (t: string) => new Date(t).toLocaleString("en-US", { timeZone: tz, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const when = (t: string) => {
+      const f = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } as const;
+      try { return new Date(t).toLocaleString("en-US", { timeZone: tz, ...f }); } catch { return new Date(t).toLocaleString("en-US", { timeZone: "UTC", ...f }) + " UTC"; }
+    };
     const line = (a: Alert) => {
       const p = a.point_id ? P.get(a.point_id) : undefined;
       const name = p ? (p.target_name || p.label || p.tag) : "";
@@ -122,13 +126,15 @@ async function deliver(admin: SupabaseClient) {
         case "offline": return `${AG.get(a.agent_id!) ?? "A site box"} stopped reporting. Live readings and alerts are paused until it's back.`;
         case "online": return `${AG.get(a.agent_id!) ?? "The site box"} is reporting again.`;
         case "device_down": return `The site box can't reach ${DV.get(a.device_id!) ?? "a PLC"}. Its readings and alerts are paused.`;
+        case "stale": return `${name} ${what} stopped updating. Check the probe or its tag${p ? ` (${p.tag})` : ""}; no alerts can come from it until it reads again.`;
+        case "fresh": return `${name} ${what} is updating again.`;
         case "device_up": return `${DV.get(a.device_id!) ?? "The PLC"} is reachable again.`;
       }
       return a.kind;
     };
     const lines = keep.map((a) => ({ t: when(a.at), s: line(a) }));
     const company = o?.name ?? "your company";
-    const allGood = keep.every((a) => ["normal", "online", "device_up"].includes(a.kind));
+    const allGood = keep.every((a) => ["normal", "online", "device_up", "fresh"].includes(a.kind));
     const subject = (keep.length === 1 ? lines[0].s.replace(/\.$/, "") : `${keep.length} equipment ${allGood ? "updates" : "alerts"}`) + ` · ${company}`;
     const link = settings.app_url ? `${String(settings.app_url).replace(/\/$/, "")}/#go=plc` : "";
     const text = lines.map((l) => `${l.t}  ${l.s}`).join("\n") + (link ? `\n\nOpen Bin to Bottle: ${link}` : "") +
@@ -140,11 +146,15 @@ async function deliver(admin: SupabaseClient) {
       <p style="margin:16px 0 0;color:#56625f;font-size:13px">You get these because you're on the alert list in Setup → Connected equipment.</p></div>`;
     const err = await sendEmail(settings.recipients, subject, text, html);
     if (err) {
-      for (const a of keep) await admin.from("plc_alerts").update({ attempts: a.attempts + 1, email_error: err }).eq("id", a.id);
+      const wait = Math.min(2 ** Math.max(0, Math.min(...keep.map((a) => a.attempts)) - 1), 60); // minutes
+      await mark({ claimed_at: null, email_error: err, next_try: new Date(Date.now() + wait * 60000).toISOString() }, keepIds);
     } else {
       await mark({ emailed_at: new Date().toISOString(), email_to: settings.recipients.length, email_error: null }, keepIds);
       sent++;
     }
+  } catch (e) {
+    console.error("alerts for", org, e);
+    await admin.from("plc_alerts").update({ claimed_at: null, email_error: "Something went wrong while sending", next_try: new Date(Date.now() + 5 * 60000).toISOString() }).in("id", alerts.map((a) => a.id)).is("emailed_at", null);
   }
   return sent;
 }

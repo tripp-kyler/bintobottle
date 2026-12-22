@@ -36,7 +36,7 @@ The box connects out to Bin to Bottle. Nothing on the internet can connect in to
 ## Choose what to read
 
 1. Next to the PLC, tap **Add a signal**. (Or, on a tank's page, tap **Connect a probe**.)
-2. Type the **Tag or address**. On a MicroLogix that's an address: `N7:10` (integer), `F8:3` (float), `B3:0/5` (bit), `T4:2.ACC` (timer). On a Logix PLC, start typing to pick from the tags the box found.
+2. Type the **Tag or address**. On a MicroLogix that's an address: `N7:10` (integer), `F8:3` (float), `B3:0/5` (bit), `T4:2.ACC` (timer), `S2:1/13` (status bit). On a Logix PLC, start typing to pick from the tags the box found.
 3. Pick **What it is**: tank temperature, glycol temperature, packaging count, running or stopped, fault, run hours, press pressure, and more.
 4. Pick where to **Show it on**: the tank, the piece of equipment, or the press.
 5. For temperatures, set **Alert below** and **Alert above**. Readings outside the range turn red and show on **Today**.
@@ -47,7 +47,7 @@ The box connects out to Bin to Bottle. Nothing on the internet can connect in to
 
 ## Choose who gets alert emails
 
-When a reading goes outside its alert range, a fault comes on, or a box or PLC stops reporting, Bin to Bottle emails the people on the alert list right away. It sends one email when something goes wrong, and one when it's back to normal if you want that.
+When a reading goes outside its alert range, a fault comes on, or a box, a PLC or a single probe stops reporting, Bin to Bottle emails the people on the alert list right away. It sends one email when something goes wrong, and one when it's back to normal if you want that.
 
 1. On **Connected equipment**, under **Email alerts**, tap **Choose who gets them**.
 2. Tick the people who should hear about it, day or night. Add other addresses if you like, such as an on-call phone's email-to-text address.
@@ -66,7 +66,7 @@ If the box needs looking at remotely, the person who set it up can reach it over
 - Tap **Allow for 4 hours** (or **Allow for 24 hours**). The box opens the tunnel within a minute.
 - It closes on its own when the time is up, or tap **Close now**.
 
-Support people can only reach the box itself, never your PLCs or the rest of your network.
+Support people sign in to the box itself. The box is on your plant network, so while the tunnel is open they could also reach your PLCs from it. Only open it when you've asked for help, and close it when they're done.
 
 ## Where the numbers show up
 
@@ -80,6 +80,6 @@ Support people can only reach the box itself, never your PLCs or the rest of you
 
 - **Offline:** the box hasn't checked in for 5 minutes. Readings wait on the box and catch up when it's back, so nothing is lost.
 - **Can't connect:** the box can't reach that PLC. Check the IP address and that the box is on the same network.
-- **Not updating:** a signal shows crossed out when no reading has arrived for a while. Check the tag name.
+- **Not updating:** a signal shows crossed out when no reading has arrived for a while, and the alert list gets an email. Check the probe and the tag name.
 
 Replacing a box? Tap **Replace box** to get a new code; the old box stops working once the new one pairs. To shut one off for good, tap **Disconnect**. Its secret stops working at once.

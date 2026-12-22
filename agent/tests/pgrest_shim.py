@@ -19,6 +19,7 @@ from psycopg.types.json import Jsonb
 IDENT = re.compile(r"^[a-z_][a-z0-9_]*$")
 TABLES = {"agents", "orgs", "plc_devices", "plc_points", "plc_latest", "plc_readings", "plc_alerts", "alert_settings", "org_members"}
 FUNCS = {"plc_ingest", "plc_sweep", "can_edit_setup"}
+ROWS = {"plc_claim_alerts"}  # functions that return a table
 CONN = DSN = None
 FUNCTIONS, TOKENS, USERS = {}, {}, {}
 
@@ -112,6 +113,9 @@ class H(BaseHTTPRequestHandler):
                 cur.execute(f"select public.{ident(name)}(" + ", ".join(f"{ident(k)} => %s" for k in names) + ") as r",
                             [Jsonb(body[k]) if isinstance(body[k], (list, dict)) else body[k] for k in names])
                 return self.reply(200, cur.fetchone()["r"])
+            if is_rpc and method == "POST" and name in ROWS:
+                cur.execute(f"select * from public.{ident(name)}()")
+                return self.reply(200, cur.fetchall())
             if name not in TABLES:
                 return self.reply(404, {"message": f"no table {name}"})
             w, args = where(params)

@@ -10,7 +10,8 @@
 #
 # Addresses: boxes 10.77.0.2 - 10.77.127.254, support people 10.77.255.2 - 10.77.255.254.
 # The firewall lets support people reach a box's SSH port (and ping it). Nothing else crosses the hub: boxes can't
-# reach each other or support people, and nothing reaches the plant networks behind the boxes.
+# reach each other or support people. A box is itself on its plant network, so someone logged in to one can reach what it
+# can reach, PLCs included: only add people you would let stand at the panel.
 set -euo pipefail
 DIR=${HUB_DIR:-/etc/wireguard}
 WG=${HUB_WG:-wg}

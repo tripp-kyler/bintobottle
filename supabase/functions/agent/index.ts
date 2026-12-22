@@ -78,17 +78,20 @@ Deno.serve(async (req) => {
     // everything else needs the agent's secret
     const tok = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
     if (!/^b2ba_[A-Za-z0-9_-]{40,60}$/.test(tok)) return json({ error: "Not paired. Run the pair command again." }, 401);
-    const { data: agent } = await admin.from("agents").select("id, org_id, revoked_at, support_until").eq("token_hash", await sha256(tok)).maybeSingle();
+    const { data: agent, error: agentErr } = await admin.from("agents").select("id, org_id, revoked_at, support_until").eq("token_hash", await sha256(tok)).maybeSingle();
+    if (agentErr) return json({ error: "The database didn't answer. Try again." }, 500);
     if (!agent || agent.revoked_at) return json({ error: "This agent has been disconnected. Pair it again from Setup → Connected equipment." }, 401);
 
     if (action === "config") {
-      const { data: devices } = await admin.from("plc_devices").select("id, name, driver, address, options")
+      const { data: devices, error: e1 } = await admin.from("plc_devices").select("id, name, driver, address, options")
         .eq("agent_id", agent.id).eq("enabled", true);
       const ids = (devices ?? []).map((d) => d.id);
-      const { data: points } = ids.length
+      const { data: points, error: e2 } = ids.length
         ? await admin.from("plc_points").select("id, device_id, tag, kind, unit, scale, add_offset, every_s, deadband, max_gap_s")
           .in("device_id", ids).eq("enabled", true)
-        : { data: [] };
+        : { data: [], error: null };
+      // never answer "nothing to read" because of a hiccup: the box would stop reading and remember that
+      if (e1 || e2) return json({ error: "The database didn't answer. Try again." }, 500);
       await admin.from("agents").update({ last_seen: new Date().toISOString() }).eq("id", agent.id);
       const until = agent.support_until ? Date.parse(agent.support_until) : 0;
       return json({ devices: devices ?? [], points: points ?? [], server_time: Date.now(), flush_every_s: 10, config_every_s: 60,
@@ -107,7 +110,7 @@ Deno.serve(async (req) => {
       // a reading crossed a line: email now rather than at the next five-minute sweep
       if ((data ?? 0) > 0) {
         const { count } = await admin.from("plc_alerts").select("id", { count: "exact", head: true })
-          .eq("org_id", agent.org_id).is("emailed_at", null).lt("attempts", 5);
+          .eq("org_id", agent.org_id).is("emailed_at", null).lte("next_try", new Date().toISOString());
         const cron = count ? (Deno.env.get("ALERTS_CRON_KEY") || (await admin.rpc("alerts_cron_key")).data) : null;
         if (count && cron) {
           const kick = fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/alerts`, {

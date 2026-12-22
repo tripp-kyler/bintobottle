@@ -2,6 +2,7 @@
 
 Driver tests talk to real protocol servers started here: a Modbus TCP server, an OPC UA server (if asyncua is
 installed) and a simulated ControlLogix (if cpppo is installed: pip install cpppo)."""
+import ast
 import os
 import pathlib
 import re
@@ -20,7 +21,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
-from b2b_agent.drivers import ReadError, make, refuse_writes  # noqa: E402
+from b2b_agent.drivers import Driver, ReadError, make, refuse_writes  # noqa: E402
 from b2b_agent.drivers.modbus import parse  # noqa: E402
 from b2b_agent.runner import convert, worth_sending  # noqa: E402
 from b2b_agent.store import Store  # noqa: E402
@@ -35,15 +36,31 @@ def free_port():
 
 
 class ReadOnly(unittest.TestCase):
-    def test_no_write_calls_anywhere_in_the_agent(self):
-        """The agent's own code never calls a write, set or message command on any device library."""
-        bad = re.compile(r"\.(write|Write|write_value|set_value|write_attribute|set_attribute|generic_message|SetPLCTime|Message)\s*\(")
+    # Every method the drivers may call. Anything else on a device library, a socket or a node fails this test, so a
+    # write can't slip in under a name nobody thought to forbid. Add to it only what you have checked is a read.
+    ALLOWED = set("""GetDeviceProperties Read GetTagList Close read open close _forward_open get_processor_type get_file_directory
+        connect disconnect set_user set_password get_node read_value get_children read_node_class to_string
+        create_connection sendall recv _request _recv _one _read_run
+        get append sort fromkeys setdefault match strip partition lower upper split startswith isdigit items pop add join sub extend
+        pack unpack load random time sin uniform randint Lock compile update""".split())
+
+    def test_drivers_only_call_what_is_on_the_list(self):
         hits = []
-        for f in (HERE.parent / "b2b_agent").rglob("*.py"):
-            for n, line in enumerate(f.read_text().splitlines(), 1):
-                if bad.search(line):
-                    hits.append(f"{f.name}:{n}: {line.strip()}")
-        self.assertEqual(hits, [], "write calls found")
+        for f in sorted((HERE.parent / "b2b_agent" / "drivers").glob("*.py")):
+            for n in ast.walk(ast.parse(f.read_text())):
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr not in self.ALLOWED and n.func.attr != "__init__":
+                    hits.append(f"{f.name}:{n.lineno}: .{n.func.attr}()")
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ("getattr", "eval", "exec", "__import__") and f.name != "__init__.py" \
+                        and not (n.func.id == "getattr" and len(n.args) == 3 and isinstance(n.args[1], ast.Constant)):
+                    hits.append(f"{f.name}:{n.lineno}: {n.func.id}()")
+                if isinstance(n, ast.Attribute) and n.attr == "sendall" and f.name != "modbus.py":
+                    hits.append(f"{f.name}:{n.lineno}: raw socket")
+        self.assertEqual(hits, [], "calls that aren't on the list of reads")
+
+    def test_nothing_outside_the_drivers_touches_a_device_library(self):
+        bad = re.compile(r"\b(pylogix|pycomm3|asyncua)\b|\.(write_value|write_values|set_value|write_attribute|set_attribute|write_params|call_method|generic_message|_write_tag|_batch_write|SetPLCTime|Message|Write|write)\s*\(")
+        hits = [f"{f.name}:{n}" for f in (HERE.parent / "b2b_agent").glob("*.py") for n, line in enumerate(f.read_text().splitlines(), 1) if bad.search(line)]
+        self.assertEqual(hits, [])
 
     def test_library_write_commands_are_switched_off(self):
         class Fake:
@@ -107,6 +124,105 @@ class Rules(unittest.TestCase):
         for bad in ("zz:1", "hr", "hr:-1", "hr:70000"):
             with self.assertRaises(ValueError):
                 parse(bad)
+
+
+class FakeRunner:
+    clock_offset = 0
+
+    def __init__(self):
+        self.rows, self.fail = [], False
+        self.store = self
+        self.api = self
+
+    def add(self, rows):
+        if self.fail:
+            raise OSError("disk full")
+        self.rows += rows
+
+    def call(self, *a, **k):
+        return {}
+
+
+class Outages(unittest.TestCase):
+    """What the agent does when equipment, the network or the disk lets it down."""
+
+    def poll(self, driver, seconds, points=1):
+        from b2b_agent import runner
+        r = FakeRunner()
+        p = runner.DevicePoller(r, {"id": "d", "name": "x", "driver": "simulate", "address": "sim"},
+                                [{"id": f"p{i}", "tag": f"T{i}", "kind": "temperature", "every_s": 0, "scale": 1, "add_offset": 0} for i in range(points)])
+        old, runner.make = runner.make, lambda *a: driver
+        p.start()
+        try:
+            time.sleep(seconds)
+        finally:
+            runner.make = old
+        return p, r
+
+    def test_a_device_that_hangs_up_is_not_hammered(self):
+        class D(Driver):
+            n = 0
+
+            def connect(self):
+                D.n += 1
+
+            def read(self, tags):
+                raise ConnectionError("hung up")
+        p, _r = self.poll(D("x"), 1.5)
+        self.assertEqual(D.n, 1)
+        self.assertFalse(p.status["ok"])
+        p.stop()
+
+    def test_a_full_disk_does_not_end_the_thread(self):
+        class D(Driver):
+            def connect(self):
+                pass
+
+            def read(self, tags):
+                return {t: 1.0 for t in tags}
+        p, r = self.poll(D("x"), 0.3)
+        r.fail = True
+        time.sleep(1.5)
+        self.assertTrue(p.is_alive())
+        self.assertIn("disk full", p.status["error"])
+        p.stop()
+
+    def test_a_device_without_signals_still_connects(self):
+        class D(Driver):
+            model = "MicroLogix 1400"
+
+            def connect(self):
+                pass
+        p, _r = self.poll(D("x"), 0.3, points=0)
+        self.assertEqual((p.status["ok"], p.status["model"]), (True, "MicroLogix 1400"))
+        p.stop()
+
+    def test_answers_that_are_cut_off_or_not_ours_are_ordinary_errors(self):
+        from b2b_agent.api import Api, ApiError
+        for reply in (b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{\"sto", b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n<html>", b"garbage\r\n\r\n"):
+            srv = socket.create_server(("127.0.0.1", 0))
+
+            def serve(srv=srv, reply=reply):
+                c, _ = srv.accept()
+                c.recv(65536)
+                c.sendall(reply)
+                c.close()
+            threading.Thread(target=serve, daemon=True).start()
+            with self.assertRaises(ApiError):
+                Api(f"http://127.0.0.1:{srv.getsockname()[1]}", "s", timeout=3).call("config")
+            srv.close()
+
+    def test_losing_a_logix_plc_is_noticed_and_a_wrong_tag_is_not_a_loss(self):
+        from b2b_agent.drivers.logix import LogixDriver
+
+        class R:
+            Value, Status = None, "Connection lost"
+        d = LogixDriver("127.0.0.1")
+        d.plc = type("P", (), {"Read": lambda self, t: [R() for _ in t], "conn": type("C", (), {"SocketConnected": True})()})()
+        self.assertIsInstance(d.read(["Nope"])["Nope"], ReadError)
+        d.plc.conn.SocketConnected = False
+        with self.assertRaises(ConnectionError):
+            d.read(["Tank12_Temp"])
 
 
 class Buffer(unittest.TestCase):
@@ -243,6 +359,34 @@ class Drivers(unittest.TestCase):
         self.assertIn(f"ns={idx};s=Cellar.Tank12_Temp", names)
         self.assertEqual(still, 58.5)  # the value on the server never changed
 
+    def test_opcua_server_going_away_raises(self):
+        try:
+            from asyncua.sync import Server
+        except ImportError:
+            self.skipTest("asyncua not installed")
+        port = free_port()
+        srv = Server()
+        srv.set_endpoint(f"opc.tcp://127.0.0.1:{port}/b2b/")
+        idx = srv.register_namespace("urn:b2b:test")
+        srv.nodes.objects.add_variable(f"ns={idx};s=T", "T", 58.5)
+        srv.start()
+        d = make("opcua", f"opc.tcp://127.0.0.1:{port}/b2b/", {"timeout": 2})
+        d.connect()
+        self.assertEqual(d.read([f"ns={idx};s=T"])[f"ns={idx};s=T"], 58.5)
+        srv.stop()
+        time.sleep(1)
+        with self.assertRaises(ConnectionError):
+            d.read([f"ns={idx};s=T"])
+        try:
+            d.close()  # what the agent does next; it has to end the client's thread even though the server is gone
+        except Exception:
+            pass
+        before = threading.active_count()
+        for _ in range(3):
+            with self.assertRaises(Exception):
+                make("opcua", f"opc.tcp://127.0.0.1:{port}/b2b/", {"timeout": 1}).connect()
+        self.assertLessEqual(threading.active_count(), before + 1, "failed connections leave threads behind")
+
     def test_micrologix(self):
         from pccc_sim import PCCCSim
         sim = PCCCSim(("127.0.0.1", 0), {"N7": [585, 612, -20, 590, 601], "F8": [58.5, 61.25], "B3": [0b100000],
@@ -265,6 +409,11 @@ class Drivers(unittest.TestCase):
         v = d.read(["N7:3", "N7:4", "N7:6"])
         self.assertEqual((v["N7:3"], v["N7:4"]), (590, 601))
         self.assertIsInstance(v["N7:6"], ReadError)
+        # an address the library can't make sense of spoils only itself
+        v = d.read(["N7:0", "R6:0.LEN", "S2:1/13"])
+        self.assertEqual(v["N7:0"], 585)
+        self.assertIsInstance(v["R6:0.LEN"], ReadError)
+        self.assertIsInstance(v["S2:1/13"], (bool, ReadError))
         with self.assertRaises(PermissionError):
             d.plc.write(("N7:0", 1))
         d.close()

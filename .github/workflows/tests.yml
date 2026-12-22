@@ -1,0 +1,65 @@
+# Gallons, TTB totals, sync, database rules and the site agent.
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Merging two people's changes
+        run: node supabase/tests/sync.test.js
+      - name: Install Playwright and Chromium
+        run: npm install --no-save --no-package-lock playwright && npx playwright install --with-deps chromium
+      - name: Build the app
+        run: python3 build_index.py src/bin-to-bottle.html
+      - name: Gallons and TTB totals through the real forms
+        run: node tests/app.test.js
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Roles
+        run: psql -v ON_ERROR_STOP=1 -c "create role anon nologin" -c "create role authenticated nologin" -c "create role service_role nologin bypassrls"
+      - name: Saving, roles, snapshots and photos
+        run: |
+          createdb a && psql -q -v ON_ERROR_STOP=1 -d a -f supabase/tests/stubs.sql -f supabase/schema.sql -f supabase/schema.sql
+          psql -q -v ON_ERROR_STOP=1 -d a -f supabase/tests/apply_patch.sql
+      - name: Equipment, alerts and keeping companies apart
+        run: |
+          createdb b && psql -q -v ON_ERROR_STOP=1 -d b -f supabase/tests/stubs.sql -f supabase/schema.sql
+          psql -v ON_ERROR_STOP=1 -d b -At -f supabase/tests/plc.sql | tee out.txt
+          ! grep -qx f out.txt
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the agent and simulated equipment
+        run: pip install "./agent[opcua]" cpppo
+      - name: Reads only, and copes with outages
+        working-directory: agent
+        run: python -m unittest -v tests.test_agent tests.test_support

@@ -123,6 +123,40 @@ insert into alert_settings (org_id, recipients) values (:'org', '{owner@x.test,n
 select recipients = '{owner@x.test,night@x.test}' as owner_sets_recipients from alert_settings where org_id = :'org';
 reset role;
 
+-- a fault, or a warm spell, that starts and ends inside one upload still counts, once
+select count(*) as nf from plc_alerts where point_id = :'pf' \gset
+select public.plc_ingest(:'agent', jsonb_build_array(jsonb_build_array(:'pf', :t0 + 20, 0))) as g0;
+select public.plc_ingest(:'agent', jsonb_build_array(jsonb_build_array(:'pf', :t0 + 21, 0), jsonb_build_array(:'pf', :t0 + 22, 1), jsonb_build_array(:'pf', :t0 + 23, 1), jsonb_build_array(:'pf', :t0 + 24, 0), jsonb_build_array(:'pf', :t0 + 25, 1), jsonb_build_array(:'pf', :t0 + 26, 0))) as g1;
+select count(*) - :nf = 3 as short_fault_alerts_once_and_clears from plc_alerts where point_id = :'pf';  -- normal from g0, then fault and normal
+select public.plc_ingest(:'agent', jsonb_build_array(jsonb_build_array(:'p1', :t0 + 21, 61), jsonb_build_array(:'p1', :t0 + 22, 75), jsonb_build_array(:'p1', :t0 + 23, 58))) as g2;
+select value = 75 as the_worst_reading_is_reported from plc_alerts where point_id = :'p1' and kind = 'high' order by id desc limit 1;
+select count(*) as n0 from plc_alerts \gset
+select public.plc_ingest(:'agent', jsonb_build_array(jsonb_build_array(:'p1', :t0 + 24, 58.1))) as g3;
+select count(*) = :n0 as not_reported_twice from plc_alerts;
+
+-- one probe that goes quiet while its PLC is fine
+update plc_devices set status = jsonb_build_object('ok', true, 'at', now()) where id = :'dev';
+select public.plc_sweep() as s0 \gset
+update plc_latest set ts = now() - interval '50 minutes', updated_at = now() - interval '50 minutes' where point_id = :'p1';
+select public.plc_sweep() = 1 as quiet_probe_found;
+select public.plc_sweep() = 0 as quiet_probe_reported_once;
+select count(*) = 1 as stale_alert from plc_alerts where point_id = :'p1' and kind = 'stale';
+update plc_latest set ts = now() where point_id = :'p1';
+select public.plc_sweep() = 1 as probe_back;
+-- a PLC that is down, then switched off on purpose: no "reachable again"
+update plc_devices set down_since = now(), enabled = false where id = :'dev';
+select public.plc_sweep() = 0 as switching_off_is_not_good_news;
+select down_since is null as cleared from plc_devices where id = :'dev';
+update plc_devices set enabled = true where id = :'dev';
+
+-- each waiting alert goes to one sender; a failed one is tried later, not lost
+select count(*) > 3 as claimed_some from public.plc_claim_alerts();
+select count(*) = 0 as second_sender_gets_none from public.plc_claim_alerts();
+update plc_alerts set claimed_at = null, next_try = now() + interval '2 minutes' where emailed_at is null;
+select count(*) = 0 as waits_before_trying_again from public.plc_claim_alerts();
+update plc_alerts set next_try = now(), attempts = 9 where emailed_at is null;
+select count(*) > 3 as tried_again_after_many_failures from public.plc_claim_alerts();
+
 -- remote support: only Setup people can open it, for 0 to 72 hours
 set role authenticated;
 set request.uid = '00000000-0000-0000-0000-00000000000b';
@@ -139,7 +173,7 @@ reset role;
 -- crew can read readings and latest; the other company sees none
 set role authenticated;
 set request.uid = '00000000-0000-0000-0000-00000000000b';
-select count(*) = 17 as crew_reads_readings from plc_readings;
+select count(*) = 28 as crew_reads_readings from plc_readings;
 select count(*) = 3 as crew_reads_latest from plc_latest;
 set request.uid = '00000000-0000-0000-0000-00000000000c';
 select count(*) = 0 as other_company_reads_nothing from plc_readings where org_id = (select org_id from org_members where user_id='00000000-0000-0000-0000-00000000000a');

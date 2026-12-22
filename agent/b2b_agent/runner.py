@@ -99,24 +99,26 @@ class DevicePoller(threading.Thread):
             if self.driver is None:
                 try:
                     self._connect()
-                    backoff = 5
                 except Exception as e:
                     self._drop(e)
                     log.warning("can't reach %s: %s (trying again in %ds)", self.device["name"], e, backoff)
                     self.stop_ev.wait(backoff)
                     backoff = min(backoff * 2, 60)
                     continue
-            now = time.time()
+            now = time.monotonic()  # schedules don't move when the computer's clock is set
             due = [p for p in self.points if now >= p.get("_due", 0)]
             if due:
                 try:
                     values = self.driver.read([p["tag"] for p in due])
                 except Exception as e:
                     self._drop(e)
-                    log.warning("lost %s: %s", self.device["name"], e)
+                    log.warning("lost %s: %s (trying again in %ds)", self.device["name"], e, backoff)
+                    self.stop_ev.wait(backoff)  # a device that answers and then hangs up mustn't be hammered
+                    backoff = min(backoff * 2, 60)
                     continue
+                backoff = 5
                 rows, bad = [], []
-                ts = int((now + self.r.clock_offset) * 1000)
+                ts = int((time.time() + self.r.clock_offset) * 1000)
                 for p in due:
                     p["_due"] = now + p.get("every_s", 60)
                     v = convert(p, values.get(p["tag"]))
@@ -127,7 +129,15 @@ class DevicePoller(threading.Thread):
                     if worth_sending(p, v, now):
                         rows.append((p["id"], ts, v))
                         p["_last"], p["_last_at"] = v, now
-                self.r.store.add(rows)
+                try:
+                    self.r.store.add(rows)
+                except Exception as e:  # say so and carry on; these points are read again next time
+                    for p in due:
+                        p.pop("_last", None)
+                    self.status["error"] = f"Couldn't store readings on this box: {e}"[:300]
+                    log.error("couldn't store readings: %s", e)
+                    self.stop_ev.wait(5)
+                    continue
                 self.status["error"] = ("Can't read " + "; ".join(bad))[:300] if bad else None
             self.stop_ev.wait(1)
         self._drop("stopped")
@@ -193,10 +203,9 @@ class Runner:
         self.pollers = []
         for d in cfg.get("devices", []):
             pts = [dict(p) for p in cfg.get("points", []) if p["device_id"] == d["id"]]
-            if pts:
-                t = DevicePoller(self, d, pts)
-                t.start()
-                self.pollers.append(t)
+            t = DevicePoller(self, d, pts)  # with no signals yet it still connects, so the app can show the model and tags
+            t.start()
+            self.pollers.append(t)
         self.config = cfg
         log.info("reading %d points on %d devices", sum(len(p.points) for p in self.pollers), len(self.pollers))
 
@@ -220,9 +229,11 @@ class Runner:
                 backoff = self.flush_s
             except ApiError as e:
                 self.last_error = str(e)
-                if e.status == 401:
-                    self.revoked = True
                 log.warning("couldn't send readings (%s); %d waiting", e, self.store.count())
+                backoff = min(max(backoff * 2, 10), 300)
+            except Exception as e:  # never let this thread end: without it nothing is sent and the box still looks fine
+                self.last_error = f"Sending readings: {e}"[:300]
+                log.exception("couldn't send readings")
                 backoff = min(max(backoff * 2, 10), 300)
 
     def heartbeat(self):
@@ -252,10 +263,16 @@ class Runner:
         if cfg is None:
             return
         self.apply(cfg)
-        threading.Thread(target=self.uploader, daemon=True, name="uploader").start()
-        next_cfg = next_beat = time.time()
+        up = threading.Thread(target=self.uploader, daemon=True, name="uploader")
+        up.start()
+        next_cfg = next_beat = time.monotonic()
+        refused = 0
         while not self.stop_ev.wait(1):
-            now = time.time()
+            now = time.monotonic()
+            dead = [t.name for t in [up, *self.pollers] if not t.is_alive()]
+            if dead:  # systemd starts the agent again
+                log.error("stopped unexpectedly: %s. Restarting.", ", ".join(dead))
+                raise SystemExit(1)
             if now >= next_beat:
                 next_beat = now + 60
                 try:
@@ -266,12 +283,16 @@ class Runner:
                 next_cfg = now + (300 if self.revoked else self.config_s)
                 try:
                     self.apply(self.fetch_config())
-                    self.revoked = False
+                    self.revoked, refused = False, 0
                 except ApiError as e:
                     self.last_error = str(e)
-                    if e.status == 401 and not self.revoked:
-                        self.revoked = True
-                        log.error("Bin to Bottle says this agent was disconnected. Pair it again to resume.")
+                    if e.status == 401:
+                        refused += 1
+                        if refused == 2:  # asked twice, so not a hiccup: stop reading and close remote support
+                            self.revoked = True
+                            log.error("Bin to Bottle says this agent was disconnected. Pair it again to resume.")
+                            self.support_request(0)
+                            self.apply({"devices": [], "points": []})
         log.info("stopping")
         for p in self.pollers:
             p.stop()

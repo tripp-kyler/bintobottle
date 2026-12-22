@@ -6,7 +6,7 @@ order: 45
 minutes: 7
 summary: Use Start run to bring in juice that's already pressed, and to time transfers, crossflow, centrifuge and filter runs so gallons, losses and machine hours stay right.
 practice: runs
-checks: page:today page:runs act:juiceIn act:startProc act:finishProc act:cancelProc act:delJuice act:transfer
+checks: page:today page:runs act:juiceIn act:startProc act:finishProc act:cancelProc act:delJuice act:bondIn act:transfer
 ---
 **Start run** is at the top of Today and Runs. It opens a list of everything you can start: a press run (where you press), a juice arrival, a transfer, crossflow, centrifuge, filter, a blend, canning, bottling or kegging. You only see what your role can do.
 
@@ -19,7 +19,7 @@ For juice that comes in already pressed, by tanker or tote.
 1. Tap **Start run**, then **Juice arrival**. (On a purchase order for juice, tap **Receive juice** and it's linked for you.)
 2. Pick who it **Came from** and, if there is one, the **Purchase order**. If the juice belongs to a custom crush client, change **Juice belongs to**.
 3. Say **What is it** and what it was **Pressed from**. That decides the tax class.
-4. Enter the **Gallons**, pick the tank it went **Into tank**, and add the **Brix**, **pH** and **TA** if you have them.
+4. Enter the **Gallons**, pick the tank it went **Into tank**, and add the **Brix before fermentation**, **pH** and **TA** if you have them.
 5. Tap **Receive juice**.
 
 The juice becomes its own lot, ready for morning readings. If the purchase order says what goes in when the juice lands, that work order is made for you, sized for the tank; otherwise your addition rules decide.
@@ -28,6 +28,10 @@ The juice becomes its own lot, ready for morning readings. If the purchase order
 - **Entered it wrong?** On **Runs**, under **Juice arrivals**, tap **Remove**. It's there until someone works on the juice.
 
 ![A juice arrival goes straight into a tank as its own lot](shot:juice-arrival)
+
+## Finished cider or wine that comes in under bond
+
+For bulk cider, wine or mead from another bonded premises, tax not paid, tap **Start run**, then **Received in bond**. Enter who sent it, the alcohol and the gallons, pick an empty tank, and tap **Receive in bond**. It goes on the TTB report as received, not as something you produced.
 
 ## Transfer, crossflow, centrifuge or filter
 

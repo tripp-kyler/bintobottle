@@ -24,7 +24,7 @@ class LogixDriver(Driver):
         plc.ProcessorSlot = self.slot
         plc.Micro800 = self.micro800
         plc.SocketTimeout = float(self.options.get("timeout", 5))
-        refuse_writes(plc, ("Write", "SetPLCTime", "Message"))
+        refuse_writes(plc, ("Write", "SetPLCTime", "Message", "_write_tag", "_batch_write", "_set_plc_time"))
         r = plc.GetDeviceProperties()
         if r.Status != "Success":
             plc.Close()
@@ -42,6 +42,8 @@ class LogixDriver(Driver):
                 res = [res]
             for t, r in zip(part, res):
                 out[t] = r.Value if r.Status == "Success" else ReadError(r.Status)
+            if not self.plc.conn.SocketConnected:  # pylogix reports a lost PLC tag by tag; a wrong tag name keeps the line open
+                raise ConnectionError(f"Lost the PLC at {self.ip}: {res[-1].Status}")
         return out
 
     def discover(self):

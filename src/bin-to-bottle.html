@@ -5238,7 +5238,7 @@ const PLC_DRV={slc:['MicroLogix, SLC 500 or PLC-5','IP address of the MicroLogix
 let plc={agents:[],devices:[],points:[],latest:{},loaded:false,err:null,chan:null,poll:null,hist:{},sim:false};
 const plcEdit=()=>can('setup','edit');
 // a MicroLogix / SLC data-table address: N7:10, F8:3, B3:0/5, T4:2.ACC, C5:0.ACC (file and element 0-255)
-function plcSlcOk(t){const m=String(t).trim().toUpperCase().match(/^([NFLBSIOA]|ST)(\d{1,3}):(\d{1,3})(\/(\d{1,2})|\.(ACC|PRE|EN|DN|TT|CU|CD|OV|UN))?$/)||String(t).trim().toUpperCase().match(/^([TCR])(\d{1,3}):(\d{1,3})\.(ACC|PRE|EN|DN|TT|CU|CD|OV|UN|LEN|POS)$/);
+function plcSlcOk(t){t=String(t).trim().toUpperCase().replace(/^S:/,'S2:');const m=t.match(/^([NFLBSIOA]|ST)(\d{1,3}):(\d{1,3})(\/(\d{1,2})|\.(ACC|PRE|EN|DN|TT|CU|CD|OV|UN))?$/)||t.match(/^([TC])(\d{1,3}):(\d{1,3})\.(ACC|PRE|EN|DN|TT|CU|CD|OV|UN)$/);
   if(!m)return false;const f=+m[2],e=+m[3];return f>=1&&f<=255&&e<=255&&(m[5]==null||+m[5]<=15)}
 const plcTs=s=>{if(typeof s==='number')return s;const t=Date.parse(String(s||'').replace(' ','T').replace(/([+-]\d\d)$/,'$1:00'));return isNaN(t)?Date.now():t};
 const plcPt=id=>plc.points.find(p=>p.id===id);
@@ -5489,7 +5489,7 @@ function alertText(a){const p=a.point_id&&plcPt(a.point_id),ag=a.agent_id&&plc.a
   const nm=p?(p.target_type?plcTargetName(p):p.label||p.tag):'',what=p?(p.label||PLC_KIND[p.kind]?.n||'reading').toLowerCase():'',val=v=>p?plcText(p,v):fmt(v,1);
   return {high:`${nm} ${what} ${val(a.value)}, above ${fmt(a.limit_value,1)}`,low:`${nm} ${what} ${val(a.value)}, below ${fmt(a.limit_value,1)}`,fault:`${nm}: fault`,
     normal:`${nm} ${what} back to normal`,offline:`${ag?ag.name:'A box'} stopped reporting`,online:`${ag?ag.name:'The box'} reporting again`,
-    device_down:`Box can't reach ${dv?dv.name:'a PLC'}`,device_up:`${dv?dv.name:'PLC'} reachable again`}[a.kind]||a.kind}
+    device_down:`Box can't reach ${dv?dv.name:'a PLC'}`,device_up:`${dv?dv.name:'PLC'} reachable again`,stale:`${nm} stopped updating`,fresh:`${nm} updating again`}[a.kind]||a.kind}
 function plcAlertsSection(ed){const st=plc.alertSet||alertDefaults(),to=st.recipients||[],ppl=db.users.filter(u=>u.email),nameOf=e=>{const u=ppl.find(x=>x.email.toLowerCase()===e.toLowerCase());return u?u.name:e};
   const ranged=plc.points.some(p=>p.low!=null||p.high!=null||p.kind==='fault'),em=plc.emailOk;
   return `<section><div class="sec-head"><h2>Email alerts</h2>${ed?`<div class="actions"><button class="btn sm primary" data-act="plcAlertSet">${to.length?'Change who gets them':'Choose who gets them'}</button>${to.length?'<button class="btn sm" data-act="plcTestEmail">Send a test email</button>':''}</div>`:''}</div>
@@ -5498,7 +5498,7 @@ function plcAlertsSection(ed){const st=plc.alertSet||alertDefaults(),to=st.recip
    <div class="card kv"><div><span class="label">Goes to</span><b>${to.length?`${to.length} ${to.length===1?'person':'people'}`:'No one yet'}</b><span class="small muted">${esc(to.map(nameOf).join(', '))}</span></div>
     <div><span class="label">Emails about</span><b>${ALERT_KINDS.filter(([k])=>st[k]!==false).length} of ${ALERT_KINDS.length}</b><span class="small muted">${esc(ALERT_KINDS.filter(([k])=>st[k]!==false).map(([k])=>({out_of_range:'out of range',faults:'faults',offline:'boxes or PLCs that stop reporting',recovered:'back to normal'})[k]).join(', '))}</span></div></div>
    ${(plc.alertLog||[]).length?`<div class="panel scroll" style="margin-top:10px"><table class="t"><thead><tr><th>When</th><th>Alert</th><th>Email</th></tr></thead><tbody>
-    ${plc.alertLog.slice(0,12).map(a=>`<tr><td class="small">${fDate(iso(new Date(plcTs(a.at))))} ${fT(new Date(plcTs(a.at)))}</td><td>${['high','low','fault','offline','device_down'].includes(a.kind)?chip('Alert','bad'):chip('OK','ok')} ${esc(alertText(a))}</td>
+    ${plc.alertLog.slice(0,12).map(a=>`<tr><td class="small">${fDate(iso(new Date(plcTs(a.at))))} ${fT(new Date(plcTs(a.at)))}</td><td>${['high','low','fault','offline','device_down','stale'].includes(a.kind)?chip('Alert','bad'):chip('OK','ok')} ${esc(alertText(a))}</td>
      <td class="small muted">${a.emailed_at?(a.email_to?`Sent to ${a.email_to}`:'Not on the list'):a.email_error?esc(a.email_error):'Sending…'}</td></tr>`).join('')}</tbody></table></div>`:''}</section>`}
 A.plcAlertSet=()=>{if(!plcEdit()){toast(denyMsg());return}const st=plc.alertSet||alertDefaults(),to=(st.recipients||[]).map(e=>e.toLowerCase()),ppl=db.users.filter(u=>u.email&&u.active!==false);
   const known=new Set(ppl.map(u=>u.email.toLowerCase())),other=to.filter(e=>!known.has(e));

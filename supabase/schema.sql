@@ -488,7 +488,7 @@ declare v_org uuid;
 begin
   select org_id into v_org from public.agents where id = p_agent;
   if v_org is null or not public.can_edit_setup(v_org) then raise exception 'B2B_SETUP: not allowed'; end if;
-  update public.agents set revoked_at = now(), token_hash = null, pair_hash = null, pair_expires = null where id = p_agent;
+  update public.agents set revoked_at = now(), token_hash = null, pair_hash = null, pair_expires = null, support_until = null where id = p_agent;
   update public.plc_devices set enabled = false where agent_id = p_agent;
 end $$;
 
@@ -684,7 +684,16 @@ create table if not exists public.plc_alerts (
   attempts     int not null default 0
 );
 create index if not exists plc_alerts_org_idx on public.plc_alerts(org_id, at desc);
-create index if not exists plc_alerts_pending_idx on public.plc_alerts(org_id) where emailed_at is null and attempts < 5;
+-- when to try the email next, and when a sender last took the alert (so it isn't sent twice)
+alter table public.plc_alerts add column if not exists next_try timestamptz not null default now();
+alter table public.plc_alerts add column if not exists claimed_at timestamptz;
+alter table public.plc_alerts drop constraint if exists plc_alerts_kind_check;
+alter table public.plc_alerts add constraint plc_alerts_kind_check
+  check (kind in ('high', 'low', 'fault', 'normal', 'offline', 'online', 'device_down', 'device_up', 'stale', 'fresh'));
+drop index if exists public.plc_alerts_pending_idx;
+create index if not exists plc_alerts_waiting_idx on public.plc_alerts(next_try) where emailed_at is null;
+-- when a signal stopped updating although its box and PLC are fine (a dead probe, a renamed tag)
+alter table public.plc_latest add column if not exists stale_since timestamptz;
 create index if not exists plc_alerts_point_idx on public.plc_alerts(point_id);
 create index if not exists plc_alerts_agent_idx on public.plc_alerts(agent_id);
 create index if not exists plc_alerts_device_idx on public.plc_alerts(device_id);
@@ -697,15 +706,17 @@ create table if not exists public.plc_alarm_state (
   since     timestamptz not null
 );
 create index if not exists plc_alarm_state_org_idx on public.plc_alarm_state(org_id);
+-- readings up to here have been checked
+alter table public.plc_alarm_state add column if not exists checked timestamptz;
 
 -- Check the points that just got a new value. A point in alarm stays in alarm until it is back inside its range
 -- by a little (0.3 of a degree for temperatures), so a reading hovering on the line doesn't send a stream of
--- emails.
+-- emails. A fault or a bad reading that came and went between two uploads still counts, once.
 create or replace function public.plc_eval_alarms(p_org uuid, p_agent uuid)
 returns int language plpgsql volatile security definer set search_path = public as $$
-declare r record; v_state text; v_margin double precision; n int := 0;
+declare r record; b record; v_state text; v_margin double precision; n int := 0;
 begin
-  for r in select p.id, p.kind, p.low, p.high, l.value, l.ts, s.state as old_state
+  for r in select p.id, p.kind, p.low, p.high, l.value, l.ts, s.state as old_state, s.checked
              from public.plc_latest l
              join public.plc_points p on p.id = l.point_id
              join public.plc_devices d on d.id = p.device_id
@@ -722,7 +733,7 @@ begin
       when r.old_state = 'low' and r.low is not null and r.value < r.low + v_margin then 'low'
       else 'normal' end;
     if r.old_state is null then
-      insert into public.plc_alarm_state (point_id, org_id, state, since) values (r.id, p_org, v_state, r.ts);
+      insert into public.plc_alarm_state (point_id, org_id, state, since, checked) values (r.id, p_org, v_state, r.ts, r.ts);
       if v_state <> 'normal' then
         insert into public.plc_alerts (org_id, point_id, kind, value, limit_value, at)
         values (p_org, r.id, v_state, r.value, case v_state when 'high' then r.high when 'low' then r.low end, r.ts);
@@ -733,7 +744,20 @@ begin
       insert into public.plc_alerts (org_id, point_id, kind, value, limit_value, at)
       values (p_org, r.id, v_state, r.value, case v_state when 'high' then r.high when 'low' then r.low end, r.ts);
       n := n + 1;
+    elsif v_state = 'normal' and r.checked < r.ts then
+      select x.value, x.ts, case when r.kind = 'fault' then 'fault' when r.high is not null and x.value > r.high then 'high' else 'low' end as state into b
+        from public.plc_readings x
+       where x.point_id = r.id and x.ts > r.checked and x.ts < r.ts and x.value is not null
+         and case when r.kind = 'fault' then x.value <> 0 else x.value > coalesce(r.high, 'infinity') or x.value < coalesce(r.low, '-infinity') end
+       order by case when x.value > coalesce(r.high, 'infinity') then x.value - r.high when x.value < coalesce(r.low, '-infinity') then r.low - x.value else 0 end desc, x.ts limit 1;
+      if found then
+        insert into public.plc_alerts (org_id, point_id, kind, value, limit_value, at)
+        values (p_org, r.id, b.state, b.value, case b.state when 'high' then r.high when 'low' then r.low end, b.ts),
+               (p_org, r.id, 'normal', r.value, null, r.ts);
+        n := n + 2;
+      end if;
     end if;
+    update public.plc_alarm_state set checked = r.ts where point_id = r.id;
   end loop;
   return n;
 end $$;
@@ -767,15 +791,51 @@ begin
     returning d.id, d.org_id)
   insert into public.plc_alerts (org_id, device_id, kind) select org_id, id, 'device_down' from down;
   get diagnostics k = row_count; n := n + k;
+  update public.plc_devices set down_since = null where down_since is not null and not enabled; -- switched off on purpose: no email
   with up as (
     update public.plc_devices d set down_since = null
-     where d.down_since is not null and (d.status->>'ok' = 'true' or not d.enabled)
+     where d.down_since is not null and d.status->>'ok' = 'true'
     returning d.id, d.org_id)
   insert into public.plc_alerts (org_id, device_id, kind) select org_id, id, 'device_up' from up;
+  get diagnostics k = row_count; n := n + k;
+  -- one signal gone quiet while its box and PLC are fine: 2.5 times as long as it may go between readings
+  update public.plc_latest l set stale_since = null from public.plc_points p join public.plc_devices d on d.id = p.device_id
+   where p.id = l.point_id and l.stale_since is not null and not (p.enabled and d.enabled);
+  with quiet as (
+    update public.plc_latest l set stale_since = l.ts
+      from public.plc_points p join public.plc_devices d on d.id = p.device_id join public.agents a on a.id = d.agent_id
+     where p.id = l.point_id and l.stale_since is null and p.enabled and d.enabled and d.down_since is null
+       and a.offline_since is null and a.revoked_at is null and d.status->>'ok' = 'true' and (d.status->>'at')::timestamptz > now() - interval '5 minutes'
+       and l.ts < now() - make_interval(secs => greatest(p.max_gap_s, p.every_s) * 2.5)
+       -- not while the box is still sending what it stored during an outage
+       and not exists (select 1 from public.plc_points q join public.plc_latest m on m.point_id = q.id where q.device_id = d.id and m.updated_at > now() - interval '5 minutes' and m.ts < now() - interval '10 minutes')
+    returning l.point_id, l.org_id)
+  insert into public.plc_alerts (org_id, point_id, kind) select org_id, point_id, 'stale' from quiet;
+  get diagnostics k = row_count; n := n + k;
+  with again as (
+    update public.plc_latest l set stale_since = null from public.plc_points p
+     where p.id = l.point_id and l.stale_since is not null and l.ts >= now() - make_interval(secs => greatest(p.max_gap_s, p.every_s) * 2.5)
+    returning l.point_id, l.org_id, l.ts)
+  insert into public.plc_alerts (org_id, point_id, kind, at) select org_id, point_id, 'fresh', ts from again;
   get diagnostics k = row_count; n := n + k;
   delete from public.plc_alerts where at < now() - interval '400 days';
   return n;
 end $$;
+
+-- The alerts waiting to be emailed, taken by whoever asks first. A sender that dies gives them up after 5 minutes.
+-- After a day an alert is old news and isn't tried again.
+create or replace function public.plc_claim_alerts()
+returns table (id bigint, org_id uuid, point_id uuid, agent_id uuid, device_id uuid, kind text, value double precision, limit_value double precision, at timestamptz, attempts int)
+language sql volatile security definer set search_path = public as $$
+  update public.plc_alerts a set claimed_at = now(), attempts = a.attempts + 1
+   where a.id in (select x.id from public.plc_alerts x
+                   where x.emailed_at is null and x.next_try <= now() and (x.claimed_at is null or x.claimed_at < now() - interval '5 minutes')
+                     and x.at > now() - interval '24 hours'
+                   order by x.at limit 200 for update skip locked)
+  returning a.id, a.org_id, a.point_id, a.agent_id, a.device_id, a.kind, a.value, a.limit_value, a.at, a.attempts;
+$$;
+revoke all on function public.plc_claim_alerts() from public, anon, authenticated;
+grant execute on function public.plc_claim_alerts() to service_role;
 
 revoke all on function public.plc_eval_alarms(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.plc_sweep() from public, anon, authenticated;

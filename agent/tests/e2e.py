@@ -50,9 +50,9 @@ def wait_port(port, t=20):
     return False
 
 
-def post(url, body, token=None):
+def post(url, body, token=None, headers=None):
     req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
-                                 headers={"Content-Type": "application/json", **({"Authorization": "Bearer " + token} if token else {})})
+                                 headers={"Content-Type": "application/json", **({"Authorization": "Bearer " + token} if token else {}), **(headers or {})})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status, json.loads(r.read())
@@ -104,12 +104,16 @@ def main():
     threading.Thread(target=ml.serve_forever, daemon=True).start()
 
     # a stand-in for Resend that keeps every email it's asked to send
-    emails = []
+    emails, mood = [], {"down": False, "slow": 0}
     class Mail(http.server.BaseHTTPRequestHandler):
         def log_message(self, *x):
             pass
         def do_POST(self):
-            emails.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            m = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            time.sleep(mood["slow"])
+            if mood["down"]:
+                self.send_response(503); self.end_headers(); return
+            emails.append(m)
             self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b'{"id":"e1"}')
     mail = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Mail)
     threading.Thread(target=mail.serve_forever, daemon=True).start()
@@ -247,8 +251,26 @@ def main():
         check(s == 403, "crew can't send test emails")
         s, b = post(f"http://127.0.0.1:{shim_port}/functions/v1/alerts", {"action": "status"}, "tok-crew")
         check(s == 200 and b.get("email") is True and b.get("provider") == "Resend", "the app can see email is set up")
-        pend = db.execute("select count(*) from plc_alerts where emailed_at is null and attempts < 5").fetchone()[0]
+        pend = db.execute("select count(*) from plc_alerts where emailed_at is null").fetchone()[0]
         check(pend == 0, f"every alert was emailed once ({pend} waiting)")
+
+        # email trouble: overlapping senders, a provider that is down, a time zone that doesn't exist
+        def deliver():
+            return post(f"http://127.0.0.1:{shim_port}/functions/v1/alerts", {"action": "deliver"}, None, {"x-b2b-cron": cron_key})
+        def new_alert():
+            return db.execute("insert into plc_alerts (org_id, agent_id, kind) values (%s, %s, 'offline') returning id", (org, agent)).fetchone()[0]
+        n0 = len(emails); mood["slow"] = 2; new_alert()
+        ts = [threading.Thread(target=deliver) for _ in range(3)]
+        [t.start() for t in ts]; [t.join() for t in ts]
+        mood["slow"] = 0
+        check(len(emails) == n0 + 1, f"three senders at once send one email ({len(emails) - n0})")
+        mood["down"] = True; aid = new_alert()
+        for _ in range(8):
+            deliver(); db.execute("update plc_alerts set next_try = now() where id = %s and emailed_at is null", (aid,))
+        mood["down"] = False; deliver()
+        check(len(emails) == n0 + 2, "an alert survives eight failed tries and goes out when the provider is back")
+        db.execute("update alert_settings set time_zone = 'Bogus/Zone'"); new_alert(); s, b = deliver()
+        check(s == 200 and len(emails) == n0 + 3 and "UTC" in emails[-1]["text"], "a wrong time zone doesn't stop the email")
 
         # the endpoint's own checks
         tok = pairing["secret"]
