@@ -49,8 +49,14 @@ handbook and start sheet. Ask Claude to "spin up Bin to Bottle for <company>"; i
 Each ciderhouse's records live in one JSON document (`app_state`). A save sends only the records that
 changed (`apply_patch`); each save is also kept in `app_state_changes` for 14 days, so other phones
 download just those changes. A phone that has been away longer, or a save from an older copy of the
-app, downloads the whole document once. If two people change the same record at once, the later save
-wins for that record; everything else from both is kept.
+app, downloads the whole document once.
+
+A save names the version it was made from. If someone else saved first, `apply_patch` answers -1 and saves
+nothing; the app merges their changes with its own and sends again. Tanks, runs, lots and work orders are
+merged field by field, and a tank's gallons add up both people's changes, so a move is never undone and
+gallons are never made or lost. When the sum can't be right (below zero, over the brim, or two lots in one
+tank) the app adds a "Check the gallons" task. For any other record the later save wins. Tests:
+`node supabase/tests/sync.test.js`, and `supabase/tests/apply_patch.sql` on a local Postgres with `stubs.sql`.
 
 Only owners, admins, or roles with full access to users and roles can change the user list, the roles
 and what the facility makes; the database checks this, not just the app.

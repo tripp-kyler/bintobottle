@@ -179,9 +179,14 @@ end $$;
 
 -- Save only what changed. The patch looks like
 --   {"set": [[["settings","dayStart"], "07:30"]], "unset": [["key"]],
---    "up": {"bins": [{...whole record...}]}, "del": {"bins": ["bn_123"]}, "max": {"wo": 1012}}
+--    "up": {"bins": [{...whole record...}]}, "del": {"bins": ["bn_123"]}, "max": {"wo": 1012},
+--    "base": 41, "id": "sv1a2b3c4"}
+-- "base" is the version the change was made from. If someone has saved since, nothing is saved and -1 comes back; the
+-- app merges their changes with its own and sends again, so one person's gallons never overwrite another's. "id" is
+-- kept with the change so the app can tell whether a save whose answer got lost had landed.
+-- Older copies of the app send no "base" and are saved as before.
 -- Records are matched by id and keep their place in the list; counters under "next" only go up.
--- Returns the new version. Everyone else fetches the patch from app_state_changes.
+-- Returns the new version, or -1 as above. Everyone else fetches the patch from app_state_changes.
 create or replace function public.apply_patch(p_org uuid, p_patch jsonb)
 returns bigint language plpgsql security definer set search_path = public as $$
 declare d jsonb; v bigint; k text; val jsonb; arr jsonb; p text[]; s jsonb; n int;
@@ -189,6 +194,7 @@ begin
   if not public.is_member(p_org) then raise exception 'Not a member of this ciderhouse'; end if;
   select data, version into d, v from public.app_state where org_id = p_org for update;
   if not found then raise exception 'No record for this ciderhouse yet'; end if;
+  if jsonb_typeof(p_patch->'base') = 'number' and (p_patch->>'base')::bigint is distinct from v then return -1; end if;
   d := coalesce(d, '{}'::jsonb);
 
   if (exists (select 1 from jsonb_object_keys(coalesce(p_patch->'up', '{}'::jsonb)) x where x in ('users', 'roles'))

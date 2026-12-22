@@ -43,6 +43,13 @@ Deno.serve(async (req) => {
 
     if (action === "add") {
       let created = false;
+      // An account that belongs to another company can't be pulled into this one: a password reset here would
+      // change the sign-in they use there.
+      if (uid) {
+        const { data: elsewhere, error } = await admin.from("org_members").select("org_id").eq("user_id", uid).neq("org_id", org_id).limit(1);
+        if (error) return json({ error: "Couldn't check that account. Try again." }, 500);
+        if (elsewhere.length) return json({ error: "That email already belongs to another company here, so it can't be added." }, 409);
+      }
       if (!uid) {
         if (!password || String(password).length < 8) return json({ error: "Set a temporary password of at least 8 characters." }, 400);
         const { data, error } = await admin.auth.admin.createUser({ email: em, password, email_confirm: true });
