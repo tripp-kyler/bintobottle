@@ -73,7 +73,7 @@ main{min-width:0;padding-block:26px 60px;padding-left:max(16px,env(safe-area-ins
 @media (min-width:901px){main{padding-left:32px;padding-right:max(32px,env(safe-area-inset-right,0px))}}
 @media (max-width:900px){
   h1{font-size:1.9rem}
-  .app{grid-template-columns:minmax(0,1fr)}
+  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
   .rail{position:sticky;top:env(safe-area-inset-top,0px);height:auto;z-index:6;border-right:0;border-bottom:1px solid var(--line);
     padding-block:10px 0;padding-right:max(16px,env(safe-area-inset-right,0px));gap:8px;overflow:visible}
   .nav{flex-direction:row;overflow-x:auto;gap:4px;padding-bottom:8px;scrollbar-width:none;margin-left:-4px}
