@@ -12,7 +12,7 @@ A press run follows bins into the press and juice into tanks. The glass on the r
 
 ## Start the run
 
-1. Open **Press runs** and tap **Start a press run**.
+1. On **Today** or **Runs**, tap **Start run**, then **Press run**.
 2. Pick the **Machine**. If a machine is marked down for repair, the app warns you first.
 3. Under **Running with**, the machines that usually run with this press, like the elevator, are already ticked. Untick one that isn't running today, or tick another. The app warns you if one of them is down or already on another run.
 4. Leave **What goes in** on **Bins from the pad (scan as you load)**.

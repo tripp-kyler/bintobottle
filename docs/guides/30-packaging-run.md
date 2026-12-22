@@ -12,7 +12,7 @@ A packaging run keeps the clock on the line. Every stop gets a reason, so at the
 
 ## Start the run
 
-1. Open **Packaging** and tap **Start a packaging run**.
+1. On **Today**, tap **Start run**, then **Canning**, **Bottling** or **Kegging**. (Or open **Packaging** and tap **Start a packaging run**.)
 2. Pick the tank it's coming **From**, the **Format** (24 × 12 oz cans, 12 × 750 ml bottles, kegs and so on) and, if you like, how many cases or kegs are **Planned**.
 3. Pick the **Line** if you have more than one.
 4. Tap **Start run**. The clock starts now.

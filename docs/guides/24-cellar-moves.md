@@ -18,6 +18,8 @@ Every move you record keeps the cellar map right and feeds the TTB report: what 
 3. Pick the tank it's going **To**, enter the **Gallons moved** and the **Gallons lost** in lees and hoses.
 4. Tap **Transfer**.
 
+To time a transfer, or a crossflow, centrifuge or filter run, use **Start run** instead: see [Juice arrivals, transfers, crossflow and centrifuge](juice-and-cellar-runs.html).
+
 If the transfer was a work order, it's marked done too. An empty tank gets a cleaning work order.
 
 ## Fill barrels
