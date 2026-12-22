@@ -886,7 +886,7 @@ function seed(){
 
 /* ---------- empty starting data (real accounts) ---------- */
 // the lists a new company starts with, all empty
-const EMPTY_LISTS=['blocks','machines','vessels','pos','weighTags','bins','lots','runs','readings','ops','bottlings','sos','bols','schedule','additions','workOrders','photos','quality','labelQueue','voided','assets','pmPlans','packRuns','stock','imports','cellarRuns','juiceIn'];
+const EMPTY_LISTS=['blocks','machines','vessels','pos','weighTags','bins','lots','runs','readings','ops','bottlings','sos','bols','schedule','additions','workOrders','photos','quality','labelQueue','voided','assets','pmPlans','packRuns','stock','imports','cellarRuns','juiceIn','caseAdj','ttbFiled'];
 function blankDb(name,email){const d=seed(),yy=String(new Date().getFullYear()).slice(2);
   EMPTY_LISTS.forEach(k=>d[k]=[]);
   const us=d.parties.find(p=>p.id==='OURS');d.parties=[{...us,name:name||'My ciderhouse',bondNo:'',address:'',contact:'',email:email||'',phone:''}];
@@ -970,7 +970,9 @@ const runGal=r=>r.fractions.reduce((s,f)=>s+f.gal,0);
 const ownerName=id=>id==='OURS'?P('OURS').name:P(id).name;
 const bondOf=lot=>{if(!lot)return'OURS';const p=P(lot.owner);return p.type==='client'&&p.bondType==='ap'?p.id:'OURS'};
 const bondLabel=b=>b==='OURS'?`Our bond · ${P('OURS').bondNo}`:`${P(b).name} · ${P(b).bondNo||'no bond #'}`;
-const taxClass=lot=>{if(!lot)return'a';const r=classify(lotInput(lot));return r.col||'a'};
+const taxClass=lot=>classAt(lot);
+// the 5120.17 column a lot was in on a date (or is in now)
+const classAt=(lot,date)=>!lot?'a':memo('cls'+lot.id+(date||''),()=>classify(lotInput(lot,date)).col||'a');
 const taxLabel=lot=>{if(!lot)return'—';if(!lot.abv)return'Not finished yet';return classify(lotInput(lot)).name};
 const sgOf=b=>b==null?'—':(1+b/(258.6-(b/258.2*227.1))).toFixed(3);
 const wineVar=c=>`var(--cider-${c||'white'})`;
@@ -993,10 +995,14 @@ function autoLotCode(wt){
 }
 function skus(){
   const m={};
-  db.bottlings.forEach(b=>{const f=fmtOf(b);m[b.sku]=m[b.sku]||{sku:b.sku,label:b.label,lotId:b.lotId,format:b.format||'btl750',unit:f.unit,galPer:f.gal,bottled:0,shipped:0};m[b.sku].bottled+=b.cases});
+  db.bottlings.forEach(b=>{const f=fmtOf(b);m[b.sku]=m[b.sku]||{sku:b.sku,label:b.label,lotId:b.lotId,format:b.format||'btl750',unit:f.unit,galPer:f.gal,bottled:0,shipped:0,adj:0};m[b.sku].bottled+=b.cases});
   db.sos.filter(s=>s.status==='shipped').forEach(s=>s.lines.filter(l=>l.type==='cased').forEach(l=>{if(m[l.sku])m[l.sku].shipped+=l.qty}));
-  return Object.values(m).map(x=>({...x,onHand:x.bottled-x.shipped}));
+  (db.caseAdj||[]).forEach(a=>{if(m[a.sku])m[a.sku].adj+=a.qty});
+  return Object.values(m).map(x=>({...x,onHand:x.bottled-x.shipped+x.adj}));
 }
+// which packaging runs the next q cases of a SKU come from, oldest first (skip = cases already spoken for)
+function allocCases(sku,q,skip=0){const k=skus().find(x=>x.sku===sku);if(!k)return[];let gone=k.shipped-k.adj+skip;const out=[],bs=db.bottlings.filter(b=>b.sku===sku).sort((a,b)=>a.date.localeCompare(b.date));
+  bs.forEach((b,i)=>{let left=b.cases;const g=i<bs.length-1?Math.min(left,Math.max(0,gone)):Math.max(0,gone);gone-=g;left-=g;const t=Math.min(q,left);if(t>0){out.push({b,qty:t});q-=t}});return out}
 
 /* ---------- UI atoms ---------- */
 const chip=(t,tone='')=>`<span class="chip ${tone}">${esc(t)}</span>`;
@@ -1274,7 +1280,7 @@ const ACT_AREA={receive:'intake',addBin:'intake',newRun:'runs',startRun:'runs',f
   addEquipment:'equip',editEquipment:'equip',addPlan:'equip',editPlan:'equip',pmNow:'equip',editChecklist:'setup',
   editJob:'plan',delJob:'plan',doJob:'plan',editRun:'runs',editBin:'intake',cancelRun:'runs',reopenRun:'runs',editFraction:'runs',delFraction:'runs',editAddition:'readings',delAddition:'readings',editWO:'work',printQueue:'intake',clearQueue:'intake',backupJson:'users',memberPw:'users',editPlanning:'setup',newWO:'work',delWO:'work',makeWO:'work',editRule:'work',assignWO:'work',
   bottle:'packaging',bottleAny:'packaging',newSO:'orders',editSO:'orders',saveSO:'orders',shipSO:'orders',addLine:'orders',delLine:'orders',newPO:'orders',editPO:'orders',savePO:'orders',addPOLine:'orders',poStatus:'orders',billServices:'orders',
-  addParty:'contacts',editParty:'contacts',addBlock:'contacts',addMachine:'setup',editMachine:'setup',pickBins:'runs',importPO:'orders',labelsPdf:'intake',rateQ:'readings',editFacility:'users',editPressing:'users',juiceIn:'intake',delJuice:'intake',startProc:'cellar',finishProc:'cellar',cancelProc:'cellar',newBatch:'runs',newStill:'runs',addAddition:'readings',quickAdd:'setup',editAdditive:'setup',reviewOK:'setup',resetData:'users',addUser:'users',editUser:'users',addRole:'users',routing:'users'};
+  addParty:'contacts',editParty:'contacts',addBlock:'contacts',addMachine:'setup',editMachine:'setup',pickBins:'runs',importPO:'orders',labelsPdf:'intake',rateQ:'readings',editFacility:'users',editPressing:'users',juiceIn:'intake',delJuice:'intake',bondIn:'cellar',adjustTank:'cellar',adjustCases:'packaging',openingCases:'packaging',fixOp:'ttb',fileTTB:'ttb',unfileTTB:'ttb',startProc:'cellar',finishProc:'cellar',cancelProc:'cellar',newBatch:'runs',newStill:'runs',addAddition:'readings',quickAdd:'setup',editAdditive:'setup',reviewOK:'setup',resetData:'users',addUser:'users',editUser:'users',addRole:'users',routing:'users'};
 function allowed(act,ds={}){
   if(act==='doneWO'){const w=db.workOrders.find(x=>x.id===ds.id);if(can('work','edit'))return true;if(!can('work','own')||!w)return false;return !w.assigneeId||w.assigneeId===me().id}
   if(act==='copySO')return can('orders','view');
@@ -1334,14 +1340,23 @@ const CATS=['Sulfite','Enzyme','Yeast and nutrient','Acid','Fining and clarifier
 const addByName=n=>db.additives.find(a=>a.name===n);
 const galOf=i=>i.amountUnit==='gal'?i.amount:(i.amount||0)/3785.41;
 const names=list=>[...new Set(list.map(i=>i.additive))].join(', ');
-// additions to this lot, plus each blended-in lot's additions scaled to the share of it that went in
-function lotAdds(lot,seen=new Set()){if(!lot||seen.has(lot.id))return[];seen.add(lot.id);
-  return[...db.additions.filter(a=>a.lotId===lot.id).flatMap(a=>a.items),...(lot.parents||[]).flatMap(p=>lotAdds(L(p.lotId),seen).map(i=>({...i,amount:(i.amount||0)*(p.share??1)})))]}
-function lotInput(lot){return{kind:lotKind(lot),base:lot.base||KINDS[lotKind(lot)].base,abv:lot.abv,co2:lot.co2,carb:lot.carb,adds:lotAdds(lot),gal:Math.max(1,lotGal(lot.id)||100)}}
+// Additions to this lot, plus what was already in each blended-in lot when it went in, scaled to the share of it that
+// was used. With a date, only what had gone in by then. A press fraction carries what was in the fermenter.
+function lotAdds(lot,date,seen=new Set()){if(!lot||seen.has(lot.id))return[];seen.add(lot.id);
+  const ps=lot.parents&&lot.parents.length?lot.parents:lot.parentId?[{lotId:lot.parentId}]:[],cut=lot.blendedDate||lot.startDate||'',upTo=cut&&date?(cut<date?cut:date):cut||date;
+  return[...db.additions.filter(a=>a.lotId===lot.id&&(!date||a.date<=date)).flatMap(a=>a.items),
+    ...ps.flatMap(p=>lotAdds(L(p.lotId),upTo,seen).map(i=>({...i,amount:(i.amount||0)*(p.share??1)})))]}
+// Alcohol and CO2 as of a date. Each change is kept with the day it applies from, so a report for an earlier month
+// keeps the class the lot had then. Before the first entry, the first entry counts.
+const labAt=(lot,date)=>{const h=lot.labs;if(!date||!h||!h.length)return lot;let r=h[0];h.forEach(e=>{if(e.date<=date)r=e});return r};
+function setLabs(l,x,date){const h=l.labs&&l.labs.length?l.labs:isWine(l)&&l.abv!=null?[{date:l.producedDate||l.blendedDate||'2000-01-01',abv:l.abv,co2:l.co2??null,carb:l.carb||'forced'}]:[];
+  l.labs=[...h.filter(e=>e.date!==date),{date,abv:x.abv??null,co2:x.co2??null,carb:x.carb||'forced'}].sort((a,b)=>a.date.localeCompare(b.date));
+  const {abv,co2,carb}=l.labs[l.labs.length-1];Object.assign(l,{abv,co2,carb})}
+function lotInput(lot,date){const x=labAt(lot,date);return{kind:lotKind(lot),base:lot.base||KINDS[lotKind(lot)].base,abv:x.abv,co2:x.co2,carb:x.carb,adds:lotAdds(lot,date),gal:Math.max(1,lotGal(lot.id)||100)}}
 function classify(o){
   const K=KINDS[o.kind]||KINDS.cider,base=o.base||K.base,abv=+o.abv||0,co2=o.co2==null||o.co2===''?null:+o.co2,gal=o.gal||100,tier=o.tier??fac().tier??1;
   const items=(o.adds||[]).filter(i=>i&&i.additive).map(i=>({...i,a:addByName(i.additive)})),tx=t=>items.filter(i=>(i.a?.tax||'none')===t);
-  const fruitAdds=[...tx('fruit'),...tx('juice')],reasons=[],notes=[],flags=[];
+  const fruitAdds=[...tx('fruit'),...tx('juice')],flavors=tx('flavorAlc').filter(i=>i.a.fruit!==false),reasons=[],notes=[],flags=[];
   let fam=K.family;
   const done=x=>({abv,reasons,notes,flags,...x});
   const spirits=why=>{if(why)reasons.push(why);const eff=tier===1?2.7:tier>=2?13.34:13.5,proof=abv*2;
@@ -1363,21 +1378,26 @@ function classify(o){
     return done({family:'beer',key:'beer',col:null,name:'Beer',form:"Brewer's Report of Operations, excise return TTB F 5000.24",full:18,eff,unit:'bbl',perGal:eff/31,fullPerGal:18/31});
   }
   if(abv>24)return spirits('Over 24% alcohol is no longer wine for tax purposes.');
+  fruitAdds.push(...flavors); // a fruit flavor counts like the fruit itself
   const W=k=>{const c=WINE_CLASSES[k],eff=tier>0?+(c.full-c.credit[tier-1]).toFixed(3):c.full;return done({family:'wine',key:k,col:c.col,name:c.name,form:`TTB F 5120.17, column (${c.col})`,full:c.full,eff,unit:'wine gal',perGal:eff,fullPerGal:c.full})};
   if(tx('spirits').length)notes.push(`${names(tx('spirits'))} adds spirits, which has its own wine-spirits rules. Check before blending.`);
-  if(co2!=null&&co2>.64){const k=o.carb==='natural'?'e':'d';reasons.push(`${fmt(co2,2)} g CO2 per 100 mL (about ${fmt(co2/.196,1)} volumes) is over the 0.64 g still limit, so it is taxed as ${k==='e'?'sparkling':'artificially carbonated'} wine.`);return W(k)}
+  // hard cider, mead and low-alcohol wine may hold up to 0.64 g; every other still wine 0.392 g (26 USC 5041(a), (g), (h))
+  let fizzyOut=null;const fizzy=lim=>{if(co2==null||co2<=lim)return null;const k=o.carb==='natural'?'e':'d';reasons.push(`${fmt(co2,2)} g CO2 per 100 mL (about ${fmt(co2/.196,1)} volumes) is over the ${lim} g limit for ${lim===.64?'hard cider, mead and low-alcohol wine':'still wine'}, so it is taxed as ${k==='e'?'sparkling':'artificially carbonated'} wine.`);return fizzyOut=W(k)};
   if(['apple','pear'].includes(base)){
     const fails=[];if(abv<.5)fails.push('under 0.5% alcohol');if(abv>=8.5)fails.push(`${fmt(abv,1)}% alcohol, and hard cider has to be under 8.5%`);
     if(fruitAdds.length)fails.push(`${names(fruitAdds)} added, and hard cider can't contain fruit or fruit flavor other than apple or pear`);
+    if(!fails.length&&fizzy(.64))return fizzyOut;
     if(!fails.length){reasons.push('Made from apples or pears only, under 8.5% alcohol and under 0.64 g CO2 per 100 mL, so it gets the hard cider rate.');return W('f')}
     reasons.push(`Not hard cider: ${fails.join('; ')}.`);
   }
   if(base==='honey'){
     const fails=[];if(abv>=8.5)fails.push(`${fmt(abv,1)}% alcohol (mead class is under 8.5%)`);if(fruitAdds.length)fails.push(`${names(fruitAdds)} added (mead class allows only honey and water)`);
+    if(!fails.length&&fizzy(.64))return fizzyOut;
     if(!fails.length){reasons.push('Honey and water only, under 8.5% alcohol and 0.64 g CO2 per 100 mL, so it is in the mead tax class.');return W('mead')}
     reasons.push(`Not in the mead class: ${fails.join('; ')}.`);
   }
-  if(base==='grape'&&abv<8.5&&!fruitAdds.length){reasons.push('Grape wine under 8.5% alcohol with no other fruit is in the low-alcohol wine class.');return W('low')}
+  if(base==='grape'&&abv<8.5&&!fruitAdds.length){if(fizzy(.64))return fizzyOut;reasons.push('Grape wine under 8.5% alcohol with no other fruit is in the low-alcohol wine class.');return W('low')}
+  if(fizzy(.392))return fizzyOut;
   const k=abv<=16?'a':abv<=21?'b':'c';reasons.push(`${fmt(abv,1)}% alcohol puts it in ${WINE_CLASSES[k].name.toLowerCase()}.`);return W(k);
 }
 const money3=n=>'$'+(n<1?n.toFixed(3):n.toFixed(2));
@@ -1944,7 +1964,7 @@ const PAGES={};
    isn't pressed) and only to people whose role can do it. */
 const PACK_START=[['can12','Canning'],['btl750','Bottling'],['keg_half','Kegging']];
 function startItems(){const has_=k=>!!FORMATS[k];return[
-  ['Fruit and juice',[[MOD.fruit(),'newRun',{},'Press run','Load bins and press them'],[fruitKind(),'juiceIn',{},'Juice arrival','Juice that comes in already pressed'],
+  ['Fruit and juice',[[MOD.fruit(),'newRun',{},'Press run','Load bins and press them'],[fruitKind(),'juiceIn',{},'Juice arrival','Juice that comes in already pressed'],[MOD.wine(),'bondIn',{},'Received in bond','Finished cider or wine in bulk, tax not paid'],
     [MOD.batch(),'newBatch',{},'Batch','Brewhouse or mixing tank'],[MOD.still(),'newStill',{},'Still run','Charge a still from a tank']]],
   ['Cellar',[...Object.entries(PROC).map(([k,x])=>[true,'startProc',{kind:k},x.name,x.desc]),[true,'newBlend',{},'Blend','Combine lots into a new one']]],
   ['Packaging',PACK_START.filter(([k])=>has_(k)).map(([k,n])=>[true,'startPack',{format:k},n,FORMATS[k].name])]
@@ -2779,7 +2799,7 @@ PAGES.cellar=()=>{
 PAGES.vessel=id=>{
   const v=V(id);if(!v)return empty('Vessel not found.');
   const l=L(v.lotId),rs=l?readingsOf(l.id,v.id):[];
-  const acts=l?`${l.state!=='wine'&&lotKind(l)!=='spirits'?`<button class="btn" data-act="logReading" data-id="${v.id}">Log reading</button>`:''}<button class="btn" data-act="addAddition" data-id="${v.id}">Log an addition</button><button class="btn" data-act="stockFromTank" data-id="${v.id}">Add from stock</button><button class="btn" data-act="transfer" data-id="${v.id}">Transfer</button><button class="btn" data-act="newBlend" data-id="${v.id}">Blend</button>
+  const acts=l?`${l.state!=='wine'&&lotKind(l)!=='spirits'?`<button class="btn" data-act="logReading" data-id="${v.id}">Log reading</button>`:''}<button class="btn" data-act="addAddition" data-id="${v.id}">Log an addition</button><button class="btn" data-act="stockFromTank" data-id="${v.id}">Add from stock</button><button class="btn" data-act="transfer" data-id="${v.id}">Transfer</button><button class="btn" data-act="newBlend" data-id="${v.id}">Blend</button><button class="btn" data-act="adjustTank" data-id="${v.id}">Adjust gallons</button>
     ${['juice','must','fermenting'].includes(l.state)?`<button class="btn primary" data-act="complete" data-id="${v.id}">Fermentation complete</button>`:''}
     ${l.state==='wine'?`<button class="btn primary" data-act="bottle" data-id="${v.id}">Package</button>`:''}`:'';
   const vwo=db.workOrders.filter(w=>w.status==='open'&&w.vesselIds.includes(v.id)),vad=db.additions.filter(a=>a.vesselIds.includes(v.id)).reverse();
@@ -2866,8 +2886,8 @@ PAGES.packaging=()=>{
     <td class="r num">${s?fDur(s.run):''}</td><td class="r num">${b.downMin?fmt(b.downMin)+' min':''}</td><td class="r num">${s?fmt(s.perHour):''}</td><td class="r num">${s?`<b>${fmt(s.oee*100)}%</b><div class="est">${fmt(s.A*100)}% up · ${fmt(Math.min(1.5,s.P)*100)}% speed · ${fmt(s.Q*100)}% good</div>`:'<span class="muted small">No times</span>'}</td></tr>`}).join('')}</tbody></table></div>
    <p class="small muted">Efficiency is time running × speed against the target under Planning (${fmt(db.settings.packCases||75)} cases or ${fmt(db.settings.packKegs||20)} kegs an hour) × good units. ${esc(packRate('cases').src)}.</p>`:empty('No packaging recorded yet.')}`;
   return `${hd}
-  <section><h2>Packaged goods</h2>${sk.length?`<div class="panel scroll"><table class="t"><thead><tr><th>SKU</th><th>Cider</th><th>Format</th><th>Lot</th><th class="r">Packed</th><th class="r">Shipped</th><th class="r">On hand</th></tr></thead><tbody>
-  ${sk.map(s=>`<tr><td class="mono">${esc(s.sku)}</td><td>${esc(s.label)}</td><td class="small">${FORMATS[s.format].name}</td><td>${lotLink(L(s.lotId))}</td><td class="r num">${fmt(s.bottled)}</td><td class="r num">${fmt(s.shipped)}</td><td class="r num"><b>${fmt(s.onHand)}</b> ${s.unit}</td></tr>`).join('')}</tbody></table></div>`:empty('Nothing packaged yet.')}</section>`;
+  <section><div class="sec-head"><h2>Packaged goods</h2><button class="btn sm" data-act="openingCases">Add goods you already have</button></div>${sk.length?`<div class="panel scroll"><table class="t"><thead><tr><th>SKU</th><th>Cider</th><th>Format</th><th>Lot</th><th class="r">Packed</th><th class="r">Shipped</th><th class="r">On hand</th><th></th></tr></thead><tbody>
+  ${sk.map(s=>`<tr><td class="mono">${esc(s.sku)}</td><td>${esc(s.label)}</td><td class="small">${FORMATS[s.format].name}</td><td>${lotLink(L(s.lotId))}</td><td class="r num">${fmt(s.bottled)}</td><td class="r num">${fmt(s.shipped)}</td><td class="r num"><b>${fmt(s.onHand,s.onHand%1?2:0)}</b> ${s.unit}${s.adj?`<div class="est">${s.adj>0?'+':'−'}${fmt(Math.abs(s.adj),s.adj%1?2:0)} adjusted</div>`:''}</td><td><button class="btn sm" data-act="adjustCases" data-sku="${esc(s.sku)}">Adjust</button></td></tr>`).join('')}</tbody></table></div>`:empty('Nothing packaged yet.')}</section>`;
 };
 
 /* orders */
@@ -3034,91 +3054,146 @@ PAGES.party=id=>{
 };
 
 /* TTB */
-const SIGN_A={added:1,opening:1,produced:1,received:1,bottled:-1,taxpaid:-1,inbond:-1,loss:-1,distill:-1};
-const SIGN_B={bottled:1,b_taxpaid:-1,b_inbond:-1};
-const KIND={added:'Juice, purée or sugar added',blend:'Blended into another lot',distill:'Removed for distilling material',b_distill:'Removed to a distillery',sp_produced:'Spirits produced',sp_opening:'Opening inventory',opening:'Opening inventory',produced:'Produced by fermentation',received:'Received in bond',bottled:'Bottled',taxpaid:'Removed taxpaid (bulk)',inbond:'Transferred in bond (bulk)',loss:'Loss',b_taxpaid:'Removed taxpaid (bottled)',b_inbond:'Transferred in bond (bottled)'};
+// What each entry does to finished gallons in bulk, and to packaged gallons
+const SIGN_A={added:1,opening:1,produced:1,received:1,inv_gain:1,b_dump:1,bottled:-1,taxpaid:-1,inbond:-1,loss:-1,distill:-1,testing:-1,inv_loss:-1};
+const SIGN_B={bottled:1,b_opening:1,b_return:1,b_gain:1,b_taxpaid:-1,b_inbond:-1,b_export:-1,b_dump:-1,b_taste:-1,b_break:-1,b_short:-1};
+const KIND={added:'Juice, purée or sugar added',blend:'Blended into another lot',reclass:'Tax class changed',distill:'Removed for distilling material',b_distill:'Removed to a distillery',sp_produced:'Spirits produced',sp_opening:'Opening inventory',opening:'Opening inventory',produced:'Produced by fermentation',received:'Received in bond',bottled:'Bottled',taxpaid:'Removed taxpaid (bulk)',inbond:'Transferred in bond (bulk)',loss:'Loss',testing:'Samples and tasting (bulk)',inv_gain:'Measured more than the record',inv_loss:'Measured less than the record',
+  b_taxpaid:'Removed taxpaid (bottled)',b_inbond:'Transferred in bond (bottled)',b_opening:'Opening inventory (bottled)',b_return:'Returned to bond (bottled)',b_gain:'Count over (bottled)',b_short:'Count short (bottled)',b_export:'Exported (bottled)',b_dump:'Bottled goods dumped to a tank',b_taste:'Samples and tasting (bottled)',b_break:'Broken or damaged (bottled)'};
+// Every gallon that goes on a TTB report is written here, with the bond it was under at the time
+function logOp(o){const op={id:uid('op'),at:new Date().toISOString(),bond:bondOf(L(o.lotId)),...o};db.ops.push(op);return op}
+// The last of a tank: up to half a gallon either way is written off so the report and the tanks agree
+function drain(v,why,ref,date){const l=L(v.lotId),r=+(v.gal||0).toFixed(2);if(l&&isWine(l)&&Math.abs(r)>=0.01)logOp({date,kind:r>0?'loss':'inv_gain',lotId:l.id,gal:Math.abs(r),ref:ref||v.code,note:r>0?'Last of the tank':'Tank held a little more than the record'});emptyVessel(v,why)}
+// Juice, purée or syrup going into tanks raises the gallons, and the report when the lot is finished
+function addVolume(l,vs,add,date,ref,note){const before=+vs.reduce((a,v)=>a+v.gal,0).toFixed(2),vol=vs.map(v=>({v:v.id,gal:+(add*v.gal/(before||1)).toFixed(2)}));vol.forEach(x=>{const v=V(x.v);v.gal=+(v.gal+x.gal).toFixed(2)});
+  const op=isWine(l)?logOp({date,kind:'added',lotId:l.id,gal:+vol.reduce((a,x)=>a+x.gal,0).toFixed(2),before,ref,note}):null;return{vol,opId:op?op.id:null}}
+
+/* periods: 2026-10, 2026-Q4 or 2026 */
+function monthRange(k){const y=+k.slice(0,4),q=k.match(/Q(\d)/),m=q?(+q[1]-1)*3+1:k.length>4?+k.slice(5):1,n=q?3:k.length>4?1:12,e=m+n;
+  return[`${y}-${String(m).padStart(2,'0')}-01`,e>12?`${y+1}-01-01`:`${y}-${String(e).padStart(2,'0')}-01`]}
+const periodName=k=>/Q/.test(k)?`${{1:'January to March',2:'April to June',3:'July to September',4:'October to December'}[k.slice(-1)]} ${k.slice(0,4)}`:k.length===4?`All of ${k}`:dt(k+'-15').toLocaleDateString('en-US',{month:'long',year:'numeric'});
 function monthList(){
-  const out=[],min=db.ops.reduce((m,o)=>o.date<m?o.date:m,today()).slice(0,7);
+  const first=(m,x)=>x.date&&x.date<m?x.date:m,out=[],min=[db.ops,db.juiceIn||[],db.weighTags].reduce((m,a)=>a.reduce(first,m),today()).slice(0,7);
   let [y,m]=min.split('-').map(Number);const [ty,tm]=today().slice(0,7).split('-').map(Number);
   while(y<ty||(y===ty&&m<=tm)){out.push(`${y}-${String(m).padStart(2,'0')}`);m++;if(m>12){m=1;y++}}
   return out.reverse();
 }
-function ttb(bond,month){
-  const [y,m]=month.split('-').map(Number),start=month+'-01',end=`${m===12?y+1:y}-${String(m===12?1:m+1).padStart(2,'0')}-01`;
-  const ops=db.ops.filter(o=>{const l=L(o.lotId);return l&&KINDS[lotKind(l)].family==='wine'&&bondOf(l)===bond});
-  const z=()=>({a:0,b:0,c:0,d:0,e:0,f:0});
-  const A={begin:z(),produced:z(),added:z(),blendProd:z(),received:z(),bottled:z(),taxpaid:z(),inbond:z(),distill:z(),blendUsed:z(),loss:z()},Bt={begin:z(),bottled:z(),b_taxpaid:z(),b_inbond:z()};
-  const inP=[];
-  ops.forEach(o=>{const c=taxClass(L(o.lotId))||'a';
-    // blending only shows on the report when it moves cider from one tax class to another (lines 5 and 20)
-    if(o.kind==='blend'){const cd=taxClass(L(o.into))||'a';if(cd===c)return;if(o.date<start){A.begin[c]-=o.gal;A.begin[cd]+=o.gal}else if(o.date<end){inP.push(o);A.blendUsed[c]+=o.gal;A.blendProd[cd]+=o.gal}return}
-    if(o.date<start){if(SIGN_A[o.kind])A.begin[c]+=SIGN_A[o.kind]*o.gal;if(SIGN_B[o.kind])Bt.begin[c]+=SIGN_B[o.kind]*o.gal}
-    else if(o.date<end){inP.push(o);if(o.kind==='opening')A.begin[c]+=o.gal;else if(A[o.kind])A[o.kind][c]+=o.gal;if(Bt[o.kind])Bt[o.kind][c]+=o.gal}});
-  const sum=(keys,src,c)=>keys.reduce((s,k)=>s+src[k][c],0);
-  const res={A,Bt,ops:inP.sort((a,b)=>a.date.localeCompare(b.date))};
+const periodList=()=>{const ms=monthList();return[...ms,...new Set(ms.map(m=>`${m.slice(0,4)}-Q${Math.ceil(+m.slice(5)/3)}`)),...new Set(ms.map(m=>m.slice(0,4)))]};
+const periodSelect=cur=>{const l=periodList(),g=(n,f)=>`<optgroup label="${n}">${l.filter(f).map(k=>`<option value="${k}" ${k===cur?'selected':''}>${periodName(k)}</option>`).join('')}</optgroup>`;
+  return `<select id="ttbMonth">${g('Month',k=>k.length===7&&!/Q/.test(k))}${g('Quarter',k=>/Q/.test(k))}${g('Year',k=>k.length===4)}</select>`};
+
+/* filed periods */
+const filedFor=(bond,date)=>(db.ttbFiled||[]).find(f=>{if(f.bond!==bond)return false;const [a,b]=monthRange(f.key);return date>=a&&date<b});
+// why an entry can't carry this date, or ''
+function dateErr(l,date){if(!date)return'Enter the date.';if(date>today())return'That date is in the future.';if(!l||KINDS[lotKind(l)].family!=='wine')return'';
+  if(!isWine(l))return'';if(l.producedDate&&date<l.producedDate)return`${l.code} was finished on ${fDateY(l.producedDate)}. Use that date or later.`;
+  const f=filedFor(bondOf(l),date);return f?`${periodName(f.key)} is marked as filed. Use a later date, or reopen it on the TTB reports page.`:''}
+
+/* The ledger for one bond: every entry with the tax class column its lot was in on that day, plus an entry each time a
+   lot changed class while there were gallons on hand. Packaged goods keep the class they were packed as. */
+const dayBefore=d=>{const x=dt(d);x.setDate(x.getDate()-1);return iso(x)};
+const packedOn=(l,o)=>o.btDate||db.bottlings.filter(b=>b.lotId===l.id&&b.date<=o.date).reduce((m,b)=>b.date>m?b.date:m,'')||o.date;
+function bondLedger(bond){return memo('ledger'+bond,()=>{const out=[],lots=new Map(),fx=(id,date,g)=>{let a=lots.get(id);if(!a)lots.set(id,a=[]);a.push([date,g])};
+  db.ops.forEach(o=>{const l=L(o.lotId);if(!l||KINDS[lotKind(l)].family!=='wine'||(o.bond||bondOf(l))!==bond)return;const r={...o,c:classAt(l,o.kind.startsWith('b_')?packedOn(l,o):o.date)};
+    if(o.kind==='blend'){r.ci=classAt(L(o.into),o.date);fx(o.lotId,o.date,-o.gal);fx(o.into,o.date,o.gal)}else if(SIGN_A[o.kind])fx(o.lotId,o.date,SIGN_A[o.kind]*o.gal);
+    if(o.kind==='b_dump')r.ca=classAt(l,o.date);out.push(r)});
+  lots.forEach((ev,id)=>{const l=L(id);if(!l)return;
+    [...new Set([...db.additions.filter(a=>a.lotId===id).map(a=>a.date),...(l.labs||[]).map(e=>e.date)])].sort().forEach(x=>{const c=classAt(l,dayBefore(x)),ci=classAt(l,x);if(c===ci)return;
+      const g=ev.reduce((a,[d,n])=>d<x?a+n:a,0);if(Math.abs(g)>0.005)out.push({id:'rc'+id+x,kind:'reclass',date:x,lotId:id,gal:+g.toFixed(4),c,ci,ref:'',note:`From (${c}) to (${ci})`})})});
+  return out})}
+const A_IN=['begin','produced','added','blendProd','received','dumped','inv_gain','classIn'],A_OUT=['bottled','taxpaid','inbond','distill','sweetUsed','blendUsed','testing','classOut','loss','inv_loss'];
+const B_IN=['begin','bottled','b_return','b_gain'],B_OUT=['b_taxpaid','b_inbond','b_export','b_dump','b_taste','b_break','b_short'];
+function ttb(bond,period){
+  const [start,end]=monthRange(period),z=()=>({a:0,b:0,c:0,d:0,e:0,f:0}),A={},Bt={},inP=[],led=bondLedger(bond);
+  [...A_IN,...A_OUT].forEach(k=>A[k]=z());[...B_IN,...B_OUT].forEach(k=>Bt[k]=z());
+  // blending only goes on the report when a lot changes class by it; then the whole blend does (lines 5 and 20)
+  const mixed=new Set(led.filter(o=>o.kind==='blend'&&o.ci!==o.c).map(o=>o.into+o.date));
+  led.forEach(o=>{const c=o.c,g=o.gal;if(o.date>=end)return;const now=o.date>=start;
+    if(o.kind==='blend'||o.kind==='reclass'){if(!now){A.begin[c]-=g;A.begin[o.ci]+=g;return}
+      if(o.kind==='reclass'){inP.push(o);A.classOut[c]+=g;A.classIn[o.ci]+=g}else if(mixed.has(o.into+o.date)){inP.push(o);A.blendUsed[c]+=g;A.blendProd[o.ci]+=g}return}
+    if(!now){if(SIGN_A[o.kind])A.begin[o.ca||c]+=SIGN_A[o.kind]*g;if(SIGN_B[o.kind])Bt.begin[c]+=SIGN_B[o.kind]*g;return}
+    if(!SIGN_A[o.kind]&&!SIGN_B[o.kind])return;inP.push(o);
+    if(o.kind==='opening')A.begin[c]+=g;else if(o.kind==='b_opening')Bt.begin[c]+=g;
+    else if(o.kind==='added'){A.added[c]+=g+(o.before||0);A.sweetUsed[c]+=o.before||0}
+    else{if(o.kind==='b_dump')A.dumped[o.ca]+=g;else if(A[o.kind])A[o.kind][c]+=g;if(Bt[o.kind])Bt[o.kind][c]+=g}});
+  const sum=(keys,src,c)=>keys.reduce((s,k)=>s+src[k][c],0),res={A,Bt,ops:inP.sort((a,b)=>a.date.localeCompare(b.date))};
   ['a','b','c','d','e','f'].forEach(c=>{
-    res['inA'+c]=sum(['begin','produced','added','blendProd','received'],A,c);res['outA'+c]=sum(['bottled','taxpaid','inbond','distill','blendUsed','loss'],A,c);res['endA'+c]=res['inA'+c]-res['outA'+c];
-    res['inB'+c]=sum(['begin','bottled'],Bt,c);res['endB'+c]=res['inB'+c]-sum(['b_taxpaid','b_inbond'],Bt,c);
+    res['inA'+c]=sum(A_IN,A,c);res['outA'+c]=sum(A_OUT,A,c);res['endA'+c]=res['inA'+c]-res['outA'+c];
+    res['inB'+c]=sum(B_IN,Bt,c);res['endB'+c]=res['inB'+c]-sum(B_OUT,Bt,c);
   });
   return res;
 }
+// Section A and B as rows: [line, name, key]. Section B goes by name because its numbers aren't checked here.
+const LINES_A=[[1,'On hand beginning of period','begin',1],[2,'Produced by fermentation','produced',1],[3,'Produced by sweetening (volume after juice, purée or sugar went in)','added'],[5,'Produced by blending','blendProd'],[7,'Received in bond','received',1],[8,'Bottled wine dumped to bulk','dumped'],[9,'Inventory gains','inv_gain'],['','Changed tax class, into this column (write in)','classIn'],[12,'Total','inA',1],
+  [13,'Bottled','bottled',1],[14,'Removed taxpaid','taxpaid',1],[15,'Transferred in bond','inbond',1],[16,'Removed for distilling material','distill'],[18,'Used for sweetening (volume before)','sweetUsed'],[20,'Used for blending','blendUsed'],[23,'Used for testing and tasting','testing'],['','Changed tax class, out of this column (write in)','classOut'],[29,'Losses (other than inventory)','loss',1],[30,'Inventory losses','inv_loss'],[31,'On hand end of period','endA',1],[32,'Total','totA',1]];
+const LINES_B=[['On hand beginning of period','begin',1],['Bottled','bottled',1],['Returned to bond','b_return'],['Inventory gains','b_gain'],['Total','inB',1],['Removed taxpaid','b_taxpaid',1],['Transferred in bond','b_inbond',1],['Exported','b_export'],['Dumped to bulk','b_dump'],['Used for tasting','b_taste'],['Breakage','b_break'],['Inventory shortage','b_short'],['On hand end of period','endB',1]];
+const lineOf=(t,sec,k,c)=>k==='totA'?t['outA'+c]+t['endA'+c]:t[k+c]!==undefined?t[k+c]:(sec==='A'?t.A:t.Bt)[k][c];
+const ttbTotals=t=>{const o={};[['A',LINES_A.map(x=>[x[1],x[2]])],['B',LINES_B]].forEach(([s_,ls])=>ls.forEach(([n,k])=>['a','b','c','d','e','f'].forEach(c=>{const v=+lineOf(t,s_,k,c).toFixed(1);if(v)o[`${s_}|${n}|${c}`]=v})));return o};
+// Parts IV and VII aren't worked out line by line, so show what is known about them
+function materials(bond,start,end){const inn=d=>d>=start&&d<end,own=o=>bondOf({owner:o})===bond,rows={},add=(k,u,n)=>{const key=k+'|'+u;rows[key]=(rows[key]||0)+n};
+  (db.juiceIn||[]).forEach(j=>{const l=L(j.lotId);if(l&&inn(j.date)&&own(l.owner))add(`${BASES[l.base]||'Other'} juice`,'gal',j.gal)});
+  db.weighTags.forEach(w=>{const b=BK(w.blockId);if(inn(w.date)&&own(w.owner))add(`Fruit: ${b?b.varietal:'not named'}`,'lb',wtNet(w))});
+  if(bond==='OURS')(db.stock||[]).forEach(x=>{if(['juice','purée','concentrate','sugar','honey'].includes(x.cat)&&inn(x.received||''))add(x.product,x.unit,x.qty)});
+  const ferm=db.lots.filter(l=>KINDS[lotKind(l)].family==='wine'&&bondOf(l)===bond&&!l.carried&&!(l.parents||[]).length).map(l=>{const from=[(db.juiceIn||[]).filter(j=>j.lotId===l.id).map(j=>j.date),db.runs.filter(r=>r.fractions.some(f=>f.lotId===l.id)).map(r=>r.date)].flat().sort()[0];
+    if(!from||from>=end)return null;if(l.state!=='wine')return{l,gal:lotGal(l.id)};if(l.producedDate&&l.producedDate>=end)return{l,gal:db.ops.filter(o=>o.lotId===l.id&&o.kind==='produced').reduce((a,o)=>a+o.gal,0)};return null}).filter(x=>x&&x.gal>0);
+  return{rows:Object.entries(rows).map(([k,n])=>{const [name,u]=k.split('|');return[name,n,u]}),ferm}}
 function wineReport(){
-  const bonds=['OURS',...db.parties.filter(p=>p.type==='client'&&p.bondType==='ap').map(p=>p.id)];
-  const months=monthList();
-  const bond=bonds.includes(view.id)?view.id:'OURS',month=months.includes(view.tab)?view.tab:months[0];
-  const t=ttb(bond,month),A=t.A,Bt=t.Bt;
-  const used=c=>['begin','produced','added','blendProd','received','bottled','taxpaid','inbond','distill','blendUsed','loss'].some(k=>A[k][c])||Bt.begin[c]||Bt.bottled[c];
-  const cols=['a','b','c','d','e','f'].filter(c=>c==='a'||(c==='f'&&has('cidery'))||used(c));
-  const row=(ln,label,o,cls='')=>`<tr class="${cls}"><td class="line">${ln}</td><td>${label}</td>${cols.map(c=>`<td class="r num">${fmt(o[c],1)}</td>`).join('')}</tr>`;
-  const T=k=>Object.fromEntries(cols.map(c=>[c,t[k+c]])),T2=(k1,k2)=>Object.fromEntries(cols.map(c=>[c,t[k1+c]+t[k2+c]]));
-  const hdr=`${cols.map(c=>`<th class="r">${TAX_NAME[c]}</th>`).join('')}`;
-  const mName=dt(month+'-15').toLocaleDateString('en-US',{month:'long',year:'numeric'});
+  const bonds=[...new Set(['OURS',...db.parties.filter(p=>p.type==='client'&&p.bondType==='ap').map(p=>p.id),...db.ops.map(o=>o.bond).filter(b=>b&&b!=='OURS'&&db.parties.some(p=>p.id===b))])];
+  const periods=periodList(),bond=bonds.includes(view.id)?view.id:'OURS',month=periods.includes(view.tab)?view.tab:periods[0],[start,end]=monthRange(month);
+  const t=ttb(bond,month),any=(s_,k)=>['a','b','c','d','e','f'].some(c=>Math.abs(lineOf(t,s_,k,c))>0.004);
+  const cols=['a','b','c','d','e','f'].filter(c=>c==='a'||(c==='f'&&has('cidery'))||LINES_A.some(x=>Math.abs(lineOf(t,'A',x[2],c))>0.004)||LINES_B.some(x=>Math.abs(lineOf(t,'B',x[1],c))>0.004));
+  const row=(s_,ln,label,k,always)=>always||any(s_,k)?`<tr class="${/^(inA|totA|inB)$/.test(k)?'tot':''}"><td class="line">${ln}</td><td>${label}</td>${cols.map(c=>`<td class="r num">${fmt(lineOf(t,s_,k,c),1)}</td>`).join('')}</tr>`:'';
+  const hdr=`${cols.map(c=>`<th class="r">${TAX_NAME[c]}</th>`).join('')}`,name=periodName(month),mat=materials(bond,start,end);
   const included=bond==='OURS'?db.parties.filter(p=>p.type==='client'&&p.bondType!=='ap').map(p=>p.name):[];
-  return `${ttbHead(`TTB F 5120.17 Report of Wine Premises Operations · ${mName}`)}
+  const f=(db.ttbFiled||[]).find(x=>x.bond===bond&&x.key===month),diff=f?(()=>{const n=ttbTotals(t);return[...new Set([...Object.keys(f.totals),...Object.keys(n)])].filter(k=>Math.abs((f.totals[k]||0)-(n[k]||0))>0.15).map(k=>{const [s_,l,c]=k.split('|');return`Section ${s_}, ${l}, column (${c}): filed ${fmt(f.totals[k]||0,1)}, now ${fmt(n[k]||0,1)}`})})():[];
+  const fixable=o=>['loss','inv_loss','inv_gain','testing','produced','opening','received','bottled'].includes(o.kind)&&!filedFor(bond,o.date)&&allowed('fixOp');
+  return `${ttbHead(`TTB F 5120.17 Report of Wine Premises Operations · ${name}`)}
   <div class="card fields"><label class="field"><span>Bond</span><select id="ttbBond">${bonds.map(b=>`<option value="${b}" ${b===bond?'selected':''}>${esc(bondLabel(b))}</option>`).join('')}</select></label>
-   <label class="field"><span>Period</span><select id="ttbMonth">${months.map(m=>`<option value="${m}" ${m===month?'selected':''}>${dt(m+'-15').toLocaleDateString('en-US',{month:'long',year:'numeric'})}</option>`).join('')}</select></label>
+   <label class="field"><span>Period</span>${periodSelect(month)}</label>
    <p class="small muted full">${bond==='OURS'?`Includes our own cider${included.length?' and cider we hold for '+included.map(esc).join(', '):''}. Alternating proprietors are reported under their own bond.`:'Cider this alternating proprietor holds on our premises under their own bond.'}</p></div>
+  ${f?`<div class="notice ${diff.length?'bad':'ok'}" style="display:grid;gap:6px"><span>Marked as filed ${fDateY(iso(new Date(f.at)))} by ${esc(userName(f.by)||'someone')}. New entries can't be dated in it.${diff.length?` <b>These numbers have changed since:</b>`:''}</span>${diff.slice(0,12).map(x=>`<span class="small">${esc(x)}</span>`).join('')}<span><button class="btn sm" data-act="unfileTTB" data-id="${f.id}">${delArm===f.id?'Tap again to reopen':'Reopen it'}</button></span></div>`
+   :end<=today()?`<div class="notice"><span>Not marked as filed. Mark it when you send it, so later entries can't change it.</span><button class="btn sm primary" data-act="fileTTB" data-id="${bond}" data-p="${month}">Mark as filed</button></div>`:''}
   <section><h2>Part I, Section A · Bulk wines</h2><div class="panel scroll ttb"><table class="t"><thead><tr><th>Line</th><th>Item</th>${hdr}</tr></thead><tbody>
-   ${row(1,'On hand beginning of period',A.begin)}${row(2,'Produced by fermentation',A.produced)}${cols.some(c=>A.added[c])?row(3,'Produced by sweetening (juice, purée, sugar added)',A.added):''}${cols.some(c=>A.blendProd[c])?row(5,'Produced by blending',A.blendProd):''}${row(7,'Received in bond',A.received)}${row(12,'Total',T('inA'),'tot')}
-   ${row(13,'Bottled',A.bottled)}${row(14,'Removed taxpaid',A.taxpaid)}${row(15,'Transferred in bond',A.inbond)}${cols.some(c=>A.distill[c])?row(16,'Removed for distilling material',A.distill):''}${cols.some(c=>A.blendUsed[c])?row(20,'Used for blending',A.blendUsed):''}${row(29,'Losses (other than inventory)',A.loss)}${row(31,'On hand end of period',T('endA'))}${row(32,'Total',T2('outA','endA'),'tot')}
-  </tbody></table></div><p class="small muted">Lines with nothing to report this period are hidden. Hard cider and mead are reported as wine. Each lot's column comes from its tax class, worked out from its alcohol, carbonation and additions (open a lot to see why). Juice and fermenting cider stay off Section A until fermentation is marked complete.</p></section>
+   ${LINES_A.map(x=>row('A',x[0],x[1],x[2],x[3])).join('')}
+  </tbody></table></div><p class="small muted">Lines with nothing to report this period are hidden. Hard cider and mead are reported as wine. Each entry goes in the column its lot was in that day, worked out from its alcohol, carbonation and additions (open a lot to see why). Juice and fermenting cider stay off Section A until fermentation is marked complete.</p></section>
   <section><h2>Part I, Section B · Bottled wines</h2><div class="panel scroll ttb"><table class="t"><thead><tr><th></th><th>Item</th>${hdr}</tr></thead><tbody>
-   ${row('','On hand beginning of period',Bt.begin)}${row('','Bottled',Bt.bottled)}${row('','Total',T('inB'),'tot')}${row('','Removed taxpaid',Bt.b_taxpaid)}${row('','Transferred in bond',Bt.b_inbond)}${row('','On hand end of period',T('endB'))}
+   ${LINES_B.map(x=>row('B','',x[0],x[1],x[2])).join('')}
   </tbody></table></div></section>
-  <section><h2>Activity this period</h2>${t.ops.length?`<div class="panel scroll"><table class="t"><thead><tr><th>Date</th><th>Activity</th><th>Lot</th><th class="r">Wine gal</th><th>Ref</th></tr></thead><tbody>
-   ${t.ops.map(o=>`<tr><td class="num">${fDate(o.date)}</td><td>${KIND[o.kind]||o.kind}${o.kind==='blend'&&L(o.into)?` (${esc(L(o.into).code)})`:''}</td><td>${lotLink(L(o.lotId))}</td><td class="r num">${fmt(o.gal,1)}</td><td class="mono small">${esc(o.ref)} ${esc(o.note)}</td></tr>`).join('')}</tbody></table></div>`:empty('No bonded activity this period.')}
-  <p class="small muted">Figures come from sample data. Check line numbers against the current TTB F 5120.17 before filing.</p></section>`;
+  <section><h2>Parts IV and VII · fill these in by hand</h2><div class="notice">Bin to Bottle doesn't work out Part IV (materials received and used) or Part VII (still in fermenters). These are the figures it has for them.</div>
+   ${mat.rows.length?`<div class="panel scroll"><table class="t"><thead><tr><th>Received this period</th><th class="r">Amount</th></tr></thead><tbody>${mat.rows.map(([n,q,u])=>`<tr><td>${esc(n)}</td><td class="r num">${fmt(q,q%1?1:0)} ${esc(u)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="small muted">No fruit, juice, sugar or honey was received this period.</p>'}
+   ${mat.ferm.length?`<div class="panel scroll"><table class="t"><thead><tr><th>Not finished at the end of the period</th><th class="r">Gallons (estimate)</th></tr></thead><tbody>${mat.ferm.map(x=>`<tr><td>${lotLink(x.l)}</td><td class="r num">${fmt(x.gal,1)}</td></tr>`).join('')}<tr class="tot"><td>Total</td><td class="r num">${fmt(mat.ferm.reduce((a,x)=>a+x.gal,0),1)}</td></tr></tbody></table></div>`:'<p class="small muted">Nothing was still fermenting at the end of the period.</p>'}</section>
+  <section><h2>Activity this period</h2>${t.ops.length?`<div class="panel scroll"><table class="t"><thead><tr><th>Date</th><th>Activity</th><th>Lot</th><th>Column</th><th class="r">Wine gal</th><th>Ref</th><th></th></tr></thead><tbody>
+   ${t.ops.map(o=>`<tr><td class="num">${fDate(o.date)}</td><td>${KIND[o.kind]||o.kind}${o.kind==='blend'&&L(o.into)?` (${esc(L(o.into).code)})`:''}</td><td>${lotLink(L(o.lotId))}</td><td>(${o.c})</td><td class="r num">${fmt(o.gal,1)}</td><td class="mono small">${esc(o.ref)} ${esc(o.note)}${o.edits?' · corrected':''}</td><td>${fixable(o)?`<button class="btn sm" data-act="fixOp" data-id="${o.id}">Correct</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:empty('No bonded activity this period.')}
+  <p class="small muted">${PRACTICE?'Figures come from sample data. ':''}Check line numbers against the current TTB F 5120.17 before filing.</p></section>`;
 };
 
 let ttbTab=null;
 function ttbTabs(){const t=[];if(MOD.wine())t.push(['wine','Wine premises']);if(MOD.beer())t.push(['beer','Brewery']);if(MOD.spirits())t.push(['spirits','Distilled spirits']);t.push(['check','Tax class check']);return t}
 function ttbHead(sub){const tabs=ttbTabs(),cur=ttbTab&&tabs.some(x=>x[0]===ttbTab)?ttbTab:tabs[0][0];
   return `${head('TTB reports',sub,'')}<div class="tabs" role="tablist">${tabs.map(([k,n])=>`<button role="tab" aria-selected="${cur===k}" data-act="ttbTab" data-t="${k}">${n}</button>`).join('')}</div>`}
-function monthRange(month){const [y,m]=month.split('-').map(Number);return[month+'-01',`${m===12?y+1:y}-${String(m===12?1:m+1).padStart(2,'0')}-01`]}
 function beerReport(){
-  const months=monthList(),month=months.includes(view.tab)?view.tab:months[0],[start,end]=monthRange(month);
+  const months=periodList(),month=months.includes(view.tab)?view.tab:months[0],[start,end]=monthRange(month);
   const beer=db.ops.filter(o=>KINDS[lotKind(L(o.lotId))]?.family==='beer');
-  const sg={produced:1,opening:1,taxpaid:-1,b_taxpaid:-1,inbond:-1,b_inbond:-1,loss:-1,b_distill:-1};
+  const sg={produced:1,opening:1,added:1,received:1,inv_gain:1,b_gain:1,b_opening:1,b_return:1,taxpaid:-1,b_taxpaid:-1,inbond:-1,b_inbond:-1,b_export:-1,loss:-1,inv_loss:-1,testing:-1,b_taste:-1,b_break:-1,b_short:-1,b_distill:-1};
   let begin=0;const ln={produced:0,taxpaid:0,inbond:0,loss:0,distill:0};
-  beer.forEach(o=>{if(!sg[o.kind])return;if(o.date<start)begin+=sg[o.kind]*o.gal;else if(o.date<end){if(o.kind==='produced'||o.kind==='opening')ln.produced+=o.gal;else if(o.kind.endsWith('taxpaid'))ln.taxpaid+=o.gal;else if(o.kind.endsWith('inbond'))ln.inbond+=o.gal;else if(o.kind==='loss')ln.loss+=o.gal;else ln.distill+=o.gal}});
+  beer.forEach(o=>{if(!sg[o.kind])return;if(o.date<start)begin+=sg[o.kind]*o.gal;else if(o.date<end){if(sg[o.kind]>0)ln.produced+=o.gal;else if(o.kind.endsWith('taxpaid'))ln.taxpaid+=o.gal;else if(o.kind.endsWith('inbond')||o.kind==='b_export')ln.inbond+=o.gal;else if(o.kind==='b_distill')ln.distill+=o.gal;else ln.loss+=o.gal}});
   const bb=g=>fmt(g/31,2),endG=begin+ln.produced-ln.taxpaid-ln.inbond-ln.loss-ln.distill,r=classify({kind:'beer',base:'malt',abv:5});
   const inP=beer.filter(o=>o.date>=start&&o.date<end);
-  return `${ttbHead(`Brewer's Report of Operations (TTB F 5130.9) · ${dt(month+'-15').toLocaleDateString('en-US',{month:'long',year:'numeric'})}`)}
-  <div class="card fields"><label class="field"><span>Brewer's Notice</span><input value="${esc(fac().permits.beer||'Not entered yet')}" disabled></label><label class="field"><span>Period</span><select id="ttbMonth">${months.map(m=>`<option value="${m}" ${m===month?'selected':''}>${dt(m+'-15').toLocaleDateString('en-US',{month:'long',year:'numeric'})}</option>`).join('')}</select></label></div>
+  return `${ttbHead(`Brewer's Report of Operations (TTB F 5130.9) · ${periodName(month)}`)}
+  <div class="card fields"><label class="field"><span>Brewer's Notice</span><input value="${esc(fac().permits.beer||'Not entered yet')}" disabled></label><label class="field"><span>Period</span>${periodSelect(month)}</label></div>
   <section><h2>Beer in barrels</h2><div class="panel scroll ttb"><table class="t"><thead><tr><th>Item</th><th class="r">Barrels</th><th class="r">Gallons</th></tr></thead><tbody>
-   <tr><td>On hand beginning of period</td><td class="r num">${bb(begin)}</td><td class="r num">${fmt(begin,1)}</td></tr><tr><td>Produced</td><td class="r num">${bb(ln.produced)}</td><td class="r num">${fmt(ln.produced,1)}</td></tr>
-   <tr><td>Removed taxpaid</td><td class="r num">${bb(ln.taxpaid)}</td><td class="r num">${fmt(ln.taxpaid,1)}</td></tr><tr><td>Transferred in bond</td><td class="r num">${bb(ln.inbond)}</td><td class="r num">${fmt(ln.inbond,1)}</td></tr>
+   <tr><td>On hand beginning of period</td><td class="r num">${bb(begin)}</td><td class="r num">${fmt(begin,1)}</td></tr><tr><td>Produced, received or added</td><td class="r num">${bb(ln.produced)}</td><td class="r num">${fmt(ln.produced,1)}</td></tr>
+   <tr><td>Removed taxpaid</td><td class="r num">${bb(ln.taxpaid)}</td><td class="r num">${fmt(ln.taxpaid,1)}</td></tr><tr><td>Transferred in bond or exported</td><td class="r num">${bb(ln.inbond)}</td><td class="r num">${fmt(ln.inbond,1)}</td></tr>
    ${ln.distill?`<tr><td>Removed to a distillery</td><td class="r num">${bb(ln.distill)}</td><td class="r num">${fmt(ln.distill,1)}</td></tr>`:''}<tr><td>Losses</td><td class="r num">${bb(ln.loss)}</td><td class="r num">${fmt(ln.loss,1)}</td></tr>
    <tr class="tot"><td>On hand end of period</td><td class="r num">${bb(endG)}</td><td class="r num">${fmt(endG,1)}</td></tr></tbody></table></div>
    <p class="small muted">Tax on this period's taxpaid removals at ${money3(r.eff)} per barrel: <b>${money(ln.taxpaid/31*r.eff)}</b>. Line numbers differ between the 5130.9 and the brewpub 5130.26, so items are shown by name.</p></section>
   <section><h2>Activity this period</h2>${inP.length?`<div class="panel scroll"><table class="t"><thead><tr><th>Date</th><th>Activity</th><th>Lot</th><th class="r">Barrels</th><th>Ref</th></tr></thead><tbody>${inP.map(o=>`<tr><td class="num">${fDate(o.date)}</td><td>${KIND[o.kind]||o.kind}</td><td>${lotLink(L(o.lotId))}</td><td class="r num">${bb(o.gal)}</td><td class="mono small">${esc(o.ref)} ${esc(o.note)}</td></tr>`).join('')}</tbody></table></div>`:empty('No beer activity this period.')}</section>`;
 }
 function spiritsReport(){
-  const months=monthList(),month=months.includes(view.tab)?view.tab:months[0],[start,end]=monthRange(month);
+  const months=periodList(),month=months.includes(view.tab)?view.tab:months[0],[start,end]=monthRange(month);
   const sp=db.lots.filter(l=>lotKind(l)==='spirits'),prod=db.ops.filter(o=>o.kind==='sp_produced'&&o.date>=start&&o.date<end),pgOf=l=>lotGal(l.id)*(l.abv||0)*2/100;
   const r=classify({kind:'spirits',abv:50});
-  return `${ttbHead(`DSP production and storage · ${dt(month+'-15').toLocaleDateString('en-US',{month:'long',year:'numeric'})}`)}
-  <div class="card fields"><label class="field"><span>DSP permit</span><input value="${esc(fac().permits.spirits||'Not entered yet')}" disabled></label><label class="field"><span>Period</span><select id="ttbMonth">${months.map(m=>`<option value="${m}" ${m===month?'selected':''}>${dt(m+'-15').toLocaleDateString('en-US',{month:'long',year:'numeric'})}</option>`).join('')}</select></label></div>
+  return `${ttbHead(`DSP production and storage · ${periodName(month)}`)}
+  <div class="card fields"><label class="field"><span>DSP permit</span><input value="${esc(fac().permits.spirits||'Not entered yet')}" disabled></label><label class="field"><span>Period</span>${periodSelect(month)}</label></div>
   <div class="stats"><div><span class="label">Produced this period</span><b>${fmt(prod.reduce((a,o)=>a+(o.pg||0),0),1)}</b><span class="small muted">proof gal</span></div><div><span class="label">In storage now</span><b>${fmt(sp.reduce((a,l)=>a+pgOf(l),0),1)}</b><span class="small muted">proof gal</span></div><div><span class="label">Tax if removed</span><b>${money3(r.eff)}</b><span class="small muted">per proof gal</span></div></div>
   <section><h2>Production (TTB F 5110.40)</h2>${prod.length?`<div class="panel scroll"><table class="t"><thead><tr><th>Date</th><th>Lot</th><th>Cut</th><th class="r">Wine gal</th><th class="r">Proof gal</th><th>Run</th></tr></thead><tbody>${prod.map(o=>`<tr><td class="num">${fDate(o.date)}</td><td>${lotLink(L(o.lotId))}</td><td class="small">${esc(o.note)}</td><td class="r num">${fmt(o.gal,1)}</td><td class="r num">${fmt(o.pg,1)}</td><td class="mono small">${esc(o.ref)}</td></tr>`).join('')}</tbody></table></div>`:empty('Nothing distilled this period.')}</section>
   <section><h2>Storage (TTB F 5110.11)</h2>${sp.length?`<div class="panel scroll"><table class="t"><thead><tr><th>Lot</th><th>Where</th><th class="r">Gallons</th><th class="r">Proof</th><th class="r">Proof gal</th></tr></thead><tbody>${sp.filter(l=>lotGal(l.id)>0).map(l=>`<tr><td>${lotLink(l)}</td><td class="mono small">${vesLabel(l.id)}</td><td class="r num">${fmt(lotGal(l.id),1)}</td><td class="r num">${fmt((l.abv||0)*2,1)}</td><td class="r num">${fmt(pgOf(l),1)}</td></tr>`).join('')}</tbody></table></div>`:empty('No spirits in storage.')}
@@ -3440,10 +3515,14 @@ function receiveStock(x){
   toast(`${made.length} ${made[0].container}${made.length>1?'s':''} of ${made[0].product} received${edited.length?` · ${edited.length} value${edited.length>1?'s':''} corrected`:''}`);
   if(printTags)labelsPdf(made.map(s=>({code:s.tag,title:s.product,sub:`Lot ${s.lot||'—'} · ${fmt(s.qty)} ${s.unit} · ${P(s.supplierId).name!=='—'?P(s.supplierId).name+' · ':''}in ${fDate(s.received)}`})),'small',`stock-tags-${today()}.pdf`);
 }
-const STOCK_ADDITIVE_CAT={purée:'Fruit or fruit juice (not apple or pear)',juice:'Fruit or fruit juice (not apple or pear)',concentrate:'Fruit or fruit juice (not apple or pear)',honey:'Honey',sugar:'Sugar',yeast:'Yeast and nutrient',nutrient:'Yeast and nutrient',enzyme:'Enzyme',acid:'Acid',sulfite:'Sulfite',fining:'Fining and clarifier',spice:'Spice or botanical'};
+const STOCK_ADDITIVE_CAT={purée:'Fruit or fruit juice (not apple or pear)',juice:'Fruit or fruit juice (not apple or pear)',concentrate:'Fruit or fruit juice (not apple or pear)',honey:'Honey',sugar:'Sugar',yeast:'Yeast and nutrient',nutrient:'Yeast and nutrient',enzyme:'Enzyme',acid:'Acid',sulfite:'Sulfite',fining:'Fining and clarifier',spice:'Spice or botanical',flavor:'Flavor containing alcohol'};
+// "Dabinett juice" and "apple purée" are apple; "apple raspberry purée" isn't only apple
+const OTHER_FRUIT=/\b(rasp|black|blue|straw|boysen|marion|elder|logan|goose|mul|cran|lingon|huckle)?-?berr(y|ies)\b|\b(cherr(y|ies)|currants?|cassis|peach(es)?|apricots?|plums?|prunes?|quinces?|mango(es)?|pineapples?|passion ?fruit|guavas?|lemons?|limes?|oranges?|grapefruits?|yuzu|citrus|hibiscus|rhubarb|pomegranates?|kiwis?|melons?|watermelons?|figs?|dates?|grapes?|bananas?|coconuts?|tomato(es)?|cucumbers?)\b/i;
+const POME=()=>new RegExp('\\b(apples?|pears?|perry|cider|'+[...new Set([...Object.keys(ABBR).slice(0,13),...db.blocks.map(b=>b.varietal)])].filter(v=>v&&!/blend|cabernet|zinfandel|chardonnay|sauvignon|pinot|merlot|syrah|sirah|grenache|viognier|riesling/i.test(v)).map(v=>v.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')\\b','i');
+const pomeOnly=n=>!OTHER_FRUIT.test(String(n))&&fruitKind()&&has('cidery')?POME().test(n):!OTHER_FRUIT.test(String(n))&&/\b(apples?|pears?|perry)\b/i.test(n);
 // the additive a container is logged as, so the tax check sees fruit, honey and sugar; new ones are flagged for review
 function additiveForStock(s){let a=db.additives.find(x=>x.name.toLowerCase()===String(s.product).toLowerCase());if(a)return a;
-  let cat=STOCK_ADDITIVE_CAT[s.cat]||'Other';if(cat.startsWith('Fruit')&&/\b(apple|pear|perry)\b/i.test(s.product))cat='Apple or pear juice';
+  let cat=STOCK_ADDITIVE_CAT[s.cat]||'Other';if(cat.startsWith('Fruit')&&pomeOnly(s.product))cat='Apple or pear juice';
   a=reviewMark({id:uid('ad'),name:s.product,rate:0,unit:['gal','L'].includes(s.unit)?'pct_vol':'g_hl',cat,tax:CAT_TAX[cat]||'none',alcPct:0});db.additives.push(a);return a}
 function useStockSheet(s,v){
   const vs=db.vessels.filter(x=>x.lotId&&x.gal>0),liquid=['gal','L'].includes(s.unit);
@@ -3451,7 +3530,7 @@ function useStockSheet(s,v){
    {name:'amt',label:`Amount used (${s.unit})`,type:'number',step:'any',value:stockLeft(s),hint:`${fmt(stockLeft(s),stockLeft(s)%1?2:0)} ${s.unit} left in this ${s.container}.`},
    {name:'addGal',label:'Gallons it adds to the tank',type:'number',step:'any',value:liquid?+(s.unit==='L'?stockLeft(s)/3.78541:stockLeft(s)).toFixed(1):'',hint:liquid?'':'Purée and concentrate add volume too. Leave blank for dry goods.'},
    {name:'date',label:'Date',type:'date',value:today()},{name:'note',label:'Note',full:true}],'Log it',x=>{
-    const tv=v||V(x.v);if(!tv||!tv.lotId)return'Pick the tank.';if(!(x.amt>0))return'Enter how much went in.';if(x.amt>stockLeft(s)+1e-6)return`Only ${fmt(stockLeft(s),2)} ${s.unit} left in ${s.tag}.`;
+    const tv=v||V(x.v);if(!tv||!tv.lotId)return'Pick the tank.';const de=dateErr(L(tv.lotId),x.date);if(de)return de;if(!(x.amt>0))return'Enter how much went in.';if(x.amt>stockLeft(s)+1e-6)return`Only ${fmt(stockLeft(s),2)} ${s.unit} left in ${s.tag}.`;
     const add=x.addGal||0;if(tv.gal+add>tv.cap+0.05)return`${fmt(add)} gal more won't fit in ${tv.code}.`;
     const l=L(tv.lotId),a=additiveForStock(s),before=l.abv?taxLabel(l):null,g=tv.gal||1;
     const item=['gal','L'].includes(s.unit)?{additive:a.name,rate:+(((s.unit==='L'?x.amt/3.78541:x.amt)/g)*100).toFixed(3),unit:'pct_vol',amount:+(s.unit==='L'?x.amt/3.78541:x.amt).toFixed(3),amountUnit:'gal'}
@@ -3459,7 +3538,7 @@ function useStockSheet(s,v){
     item.how=`${fmt(x.amt,2)} ${s.unit} from ${s.tag}${s.lot?', supplier lot '+s.lot:''}`;
     const ad={id:uid('ad'),date:x.date,lotId:l.id,vesselIds:[tv.id],items:[item],ref:`${s.tag}${s.lot?' lot '+s.lot:''}${x.note?' · '+x.note:''}`,by:me().name,stockId:s.id,stockLot:s.lot};db.additions.push(ad);
     s.left=+(stockLeft(s)-x.amt).toFixed(4);(s.use=s.use||[]).push({date:x.date,lotId:l.id,vesselId:tv.id,qty:x.amt,by:me().id,additionId:ad.id,addGal:add});if(s.left<=1e-4){s.left=0;s.status='empty'}
-    if(add>0){tv.gal=+(tv.gal+add).toFixed(2);if(isWine(l))db.ops.push({id:uid('op'),date:x.date,kind:'added',lotId:l.id,gal:add,ref:s.tag,note:`${s.product}${s.lot?' lot '+s.lot:''}`})}
+    if(add>0)Object.assign(ad,addVolume(l,[tv],add,x.date,s.tag,`${s.product}${s.lot?' lot '+s.lot:''}`));
     const after=l.abv?taxLabel(l):null;save();closeSheet();render();
     toast(`${fmt(x.amt,2)} ${s.unit} of ${s.product} into ${tv.code}${add?` · +${fmt(add,1)} gal`:''}${before&&after!==before?` · tax class now ${after}`:''}`)},
    `${esc(s.product)}${s.lot?`, supplier lot <b>${esc(s.lot)}</b>`:''}. It is logged as an addition to the lot, so the tax class and the recall trace stay right.${a_tax(s)}`)}
@@ -3566,7 +3645,7 @@ const IMPORTS={
       if(vc&&!v)return{err:`${vc} isn't in Bin to Bottle yet. Import tanks and barrels first.`};if(v&&!(gal>0))return{err:'No volume for the vessel'};if(v&&gal>v.cap+0.5)return{err:`${fmt(gal)} gal won't fit in ${v.code} (${fmt(v.cap)} gal)`};
       if(v&&v.lotId&&v.gal>0&&L(v.lotId)?.code!==code)return{err:`${v.code} already holds ${L(v.lotId).code}`};
       const st=impLow(r.state),abv=impNum(r.abv),state=/ferment/.test(st)?'fermenting':/must/.test(st)?'must':/juice/.test(st)?'juice':/finish|wine|cider|bulk|aging|ageing|stor|bottl|ready|beer|mead|complete/.test(st)?'wine':abv>0?'wine':'juice';
-      return{ex,label:`${code}${v?` · ${fmt(gal)} gal in ${v.code}`:''} · ${state==='wine'?'finished':state}`,apply:ctx=>{let lot=ex||ctx.lots[code];const kind=impKind(r.kind)||enabledKinds()[0]||'cider';
+      return{ex,label:`${code}${v?` · ${fmt(gal)} gal in ${v.code}`:''} · ${state==='wine'?'finished':state}${state==='wine'&&!(abv>0)&&!ex?' · no alcohol given: add it under lab results or the tax class will be wrong':''}`,apply:ctx=>{let lot=ex||ctx.lots[code];const kind=impKind(r.kind)||enabledKinds()[0]||'cider';
         if(!lot){lot={id:uid('l'),code,varietal:impStr(r.variety)||'—',vintage:impNum(r.vintage)||new Date().getFullYear(),owner:r.owner&&impLow(r.owner)!==impLow(P('OURS').name)&&!/^ours?$|^us$|^estate$/i.test(impStr(r.owner))?impParty(ctx,r.owner,'client'):'OURS',
           color:impColor(r.color||r.variety),state,kind,base:KINDS[kind].base,tons:0,abv,pH:impNum(r.pH),TA:impNum(r.TA),brix0:impNum(r.brix),blocks:[],parentId:null,carried:true,producedDate:state==='wine'?ctx.asOf:null,imported:ctx.id};
           db.lots.push(lot);ctx.lots[code]=lot;ctx.add('lots',lot)}
@@ -3678,6 +3757,10 @@ A.importRun=()=>{const I=importS;if(!I||!I.rows)return;const T=IMPORTS[I.target]
   toast(`${log.added} added · ${log.updated} updated${errs?` · ${errs} rows failed`:''}`)};
 A.importUndo=d=>{if(delArm!==d.id){delArm=d.id;render();setTimeout(()=>{if(delArm===d.id){delArm=null;render()}},4000);return}delArm=null;
   const log=(db.imports||[]).find(x=>x.id===d.id);if(!log||log.undone)return;
+  const ids=k=>new Set(log.entries.filter(e=>e.coll===k&&e.before==null).map(e=>e.id)),lots=ids('lots'),ops=ids('ops'),vs=new Set(log.entries.filter(e=>e.coll==='vessels').map(e=>e.id));
+  const later=db.lots.find(l=>lots.has(l.id)&&(db.ops.some(o=>(o.lotId===l.id||o.into===l.id)&&!ops.has(o.id))||db.additions.some(a=>a.lotId===l.id)||db.readings.some(r=>r.lotId===l.id)||db.bottlings.some(b=>b.lotId===l.id)||db.lots.some(x=>x.parentId===l.id||(x.parents||[]).some(p=>p.lotId===l.id))||db.vessels.some(v=>v.lotId===l.id&&!vs.has(v.id))));
+  const tank=db.vessels.find(v=>log.entries.some(e=>e.coll==='vessels'&&e.before==null&&e.id===v.id)&&v.lotId&&!lots.has(v.lotId));
+  if(later||tank){toast(later?`${later.code} has been worked on since this import, so it can't be undone.`:`${tank.code} has been filled since this import, so it can't be undone.`);render();return}
   [...log.entries].reverse().forEach(e=>{if(e.path){const ks=e.path.split('.'),o=ks.slice(0,-1).reduce((a,k)=>a[k]=a[k]||{},db);if(e.before==null)delete o[ks[ks.length-1]];else o[ks[ks.length-1]]=e.before;return}
     const list=db[e.coll];if(!Array.isArray(list))return;const i=list.findIndex(x=>x.id===e.id);
     if(e.before==null){if(i>=0)list.splice(i,1)}else if(i>=0){const o=list[i];Object.keys(o).forEach(k=>delete o[k]);Object.assign(o,e.before)}else list.push(e.before)});
@@ -3839,7 +3922,7 @@ function blendCalc(B){
   if(new Set(lots.map(l=>l.owner)).size>1)err.push(`These lots belong to different owners (${[...new Set(lots.map(l=>ownerName(l.owner)))].join(', ')}). Keep each owner's cider separate.`);
   if(new Set(lots.map(lotKind)).size>1)err.push(`These are different products (${[...new Set(lots.map(l=>KINDS[lotKind(l)].name.toLowerCase()))].join(', ')}). Blend the same product, and log other ingredients as additions.`);
   const fin=lots.length&&lots.every(l=>l.state==='wine'),pre=lots.every(l=>l.state!=='wine');
-  if(lots.length&&!fin&&!pre)err.push('Blend finished lots with finished lots, or juice and fermenting lots together. To sweeten with juice, log it as an addition.');
+  if(lots.length&&!fin&&!pre)err.push('Blend finished lots with finished lots, or juice and fermenting lots together. To sweeten finished cider with juice, open its tank and log it as an addition, or add it from stock.');
   const total=src.reduce((a,s)=>a+s.gal,0),loss=numOrNull(B.loss)||0,net=total-loss,d=V(B.dest);
   if(loss<0||(total&&loss>=total))err.push('The loss has to be less than the gallons going in.');
   if(!d)err.push('Pick the tank the blend goes into.');
@@ -3850,7 +3933,10 @@ function blendCalc(B){
   const comp={varietal:{},vintage:{},block:{}},add=(m,k,w)=>{m[k]=(m[k]||0)+w};
   src.forEach(s=>{const c=lotComp(s.l);['varietal','vintage','block'].forEach(f=>Object.entries(c[f]||{}).forEach(([k,p])=>add(comp[f],k,p*s.gal/(total||1))))});
   const top=m=>Object.entries(m).sort((a,b)=>b[1]-a[1])[0]||['—',0];
-  const wavg=f=>{const xs=src.filter(s=>s.l[f]!=null&&s.l[f]!==''&&!isNaN(+s.l[f]));const g=xs.reduce((a,s)=>a+s.gal,0);return g?+(xs.reduce((a,s)=>a+(+s.l[f])*s.gal,0)/g).toFixed(f==='pH'?2:1):null};
+  const wavg=f=>{const xs=src.filter(s=>s.l[f]!=null&&s.l[f]!==''&&!isNaN(+s.l[f]));const g=xs.reduce((a,s)=>a+s.gal,0);return g?+(xs.reduce((a,s)=>a+(+s.l[f])*s.gal,0)/g).toFixed(f==='pH'||f==='abv'?2:1):null};
+  // CO2 is carried by gallons too; a tank with none entered counts as still
+  const gas=fin&&src.some(s=>+s.l.co2>0)?+(src.reduce((a,s)=>a+(+s.l.co2||0)*s.gal,0)/(total||1)).toFixed(3):null,carb=src.some(s=>+s.l.co2>0&&s.l.carb!=='natural')?'forced':gas!=null?'natural':'forced';
+  if(gas!=null)warn.push(`CO2 worked out at ${fmt(gas,2)} g per 100 mL from the lots going in. Measure the blend and enter it under lab results; it can change the tax class.`);
   const color=top(src.reduce((m,s)=>{add(m,s.l.color||'white',s.gal);return m},{}))[0];
   const tv=top(comp.varietal),ty=top(comp.vintage);
   const brixNow=total?+(src.reduce((a,s)=>a+(brixOf(s.l)??s.l.brix0??0)*s.gal,0)/total).toFixed(1):null;
@@ -3858,10 +3944,10 @@ function blendCalc(B){
   const state=fin?'wine':lots.some(l=>l.state==='fermenting')?'fermenting':lots.some(l=>l.state==='must')?'must':'juice';
   const parents=lots.map(l=>{const g=src.filter(s=>s.l.id===l.id).reduce((a,s)=>a+s.gal,0);return{lotId:l.id,code:l.code,gal:+g.toFixed(2),share:+(g/Math.max(0.01,lotGal(l.id))).toFixed(4)}});
   const res={err,warn,src,lots,total,loss,net,d,comp,color,state,parents,varietal:tv[1]>=.75?tv[0]:'Blend',vintage:+ty[0]||new Date().getFullYear(),
-    abv:fin?wavg('abv'):null,pH:wavg('pH'),TA:wavg('TA'),brix0:wavg('brix0'),brixNow,tempNow,tons:+lots.reduce((a,l)=>a+(l.tons||0)*(parents.find(p=>p.lotId===l.id).share),0).toFixed(2),
+    co2:gas,carb,abv:fin?wavg('abv'):null,pH:wavg('pH'),TA:wavg('TA'),brix0:wavg('brix0'),brixNow,tempNow,tons:+lots.reduce((a,l)=>a+(l.tons||0)*(parents.find(p=>p.lotId===l.id).share),0).toFixed(2),
     kind:lots[0]?lotKind(lots[0]):'cider',base:lots[0]?(lots[0].base||KINDS[lotKind(lots[0])].base):'apple',owner:lots[0]?.owner||'OURS',topV:tv,topY:ty};
   if(fin&&res.abv&&lots.length>1){const adds=lots.flatMap(l=>lotAdds(l).map(i=>({...i,amount:(i.amount||0)*(parents.find(p=>p.lotId===l.id).share)})));
-    res.tax=classify({kind:res.kind,base:res.base,abv:res.abv,co2:null,carb:'forced',adds,gal:Math.max(1,net)})}
+    res.tax=classify({kind:res.kind,base:res.base,abv:res.abv,co2:res.co2,carb:res.carb,adds,gal:Math.max(1,net)})}
   return res;
 }
 const blockName=id=>{const b=BK(id);return b?`${P(b.growerId).name} · ${b.name}`:id};
@@ -3959,12 +4045,18 @@ A.delFraction=d=>{const r=R(d.id),f=r&&r.fractions.find(x=>x.id===d.f);if(!f)ret
   delArm=null;const old=f.gal,vid=f.vesselId;changeFraction(r,f,0,`${f.type} removed from ${r.no}`);logEdit(r,`Removed ${fmt(old)} gal ${f.type.toLowerCase()} from ${vid}`);save();render();toast(`${fmt(old)} gal taken back out of ${vid}`)};
 const addActs=a=>`<div class="row-acts"><button class="btn sm" data-act="editAddition" data-id="${a.id}">Edit</button><button class="btn sm ghost danger" data-act="delAddition" data-id="${a.id}">Remove</button></div>`;
 const galOfItem=it=>{const per=calcItem({additive:it.additive,rate:it.rate,unit:it.unit},1).amount;return per?it.amount/per:0};
-A.editAddition=d=>{const a=db.additions.find(x=>x.id===d.id);if(!a)return;const l=L(a.lotId),single=a.items.length===1,it0=a.items[0];
+// What an addition did besides being on record: gallons it raised, its report entry, stock it used
+function additionEffects(a){const s=a.stockId&&(db.stock||[]).find(x=>x.id===a.stockId),use=s&&(s.use||[]).find(u=>u.additionId===a.id),vol=a.vol||(use&&use.addGal?[{v:use.vesselId,gal:use.addGal}]:[]);
+  return{s,use,vol,op:db.ops.find(o=>o.id===a.opId)||(use&&use.addGal&&!a.vol?db.ops.find(o=>o.kind==='added'&&o.lotId===a.lotId&&o.date===a.date&&o.ref===s.tag&&Math.abs(o.gal-use.addGal)<0.01):null)}}
+A.editAddition=d=>{const a=db.additions.find(x=>x.id===d.id);if(!a)return;const l0=L(a.lotId),fx=additionEffects(a);
+  if(fx.use||fx.vol.length){sheet(`Edit addition${l0?' · '+l0.code:''}`,[{name:'date',label:'Date',type:'date',value:a.date},{name:'ref',label:'Note',value:a.ref||'',full:true}],'Save',x=>{const de=dateErr(l0,a.date)||dateErr(l0,x.date);if(de)return de;logEdit(a,`Was dated ${fDate(a.date)}`);a.date=x.date;a.ref=x.ref;if(fx.op)fx.op.date=x.date;if(fx.use)fx.use.date=x.date;save();closeSheet();render();toast('Addition updated')},
+      'This one added gallons or used up stock. To change the amount, remove it and log it again.');return}
+  const l=L(a.lotId),single=a.items.length===1,it0=a.items[0];
   const F=single?[additiveField('additive','Additive',it0.additive,'rate','unit'),{name:'rate',label:'Rate',type:'number',step:'any',value:it0.rate},{name:'unit',label:'Rate unit',type:'select',options:Object.entries(UNITS),value:it0.unit}]
     :a.items.map((it,k)=>({name:'rate'+k,label:`${it.additive} (${UNITS[it.unit]})`,type:'number',step:'any',value:it.rate}));
   F.push({name:'gal',label:'Gallons treated',type:'number',step:'any',value:+galOfItem(it0).toFixed(1)},{name:'date',label:'Date',type:'date',value:a.date},{name:'ref',label:'Note',value:a.ref||'',full:true});
   sheet(`Edit addition${l?' · '+l.code:''}`,F,'Save',x=>{
-    if(!x.gal||x.gal<=0)return'Enter the gallons treated.';if(single&&(!x.additive||!x.rate))return'Pick the additive and enter the rate.';
+    if(!x.gal||x.gal<=0)return'Enter the gallons treated.';if(single&&(!x.additive||!x.rate))return'Pick the additive and enter the rate.';const de=l&&isWine(l)&&(filedFor(bondOf(l),a.date)?dateErr(l,a.date):x.date!==a.date?dateErr(l,x.date):'');if(de)return de;
     const before=l&&l.abv?taxLabel(l):null,was=a.items.map(i=>`${i.additive} ${fAmt(i.amount,i.amountUnit)}`).join(', ');
     a.items=single?[calcItem({additive:x.additive,rate:x.rate,unit:x.unit},x.gal)]:a.items.map((it,k)=>calcItem({additive:it.additive,rate:x['rate'+k]||it.rate,unit:it.unit},x.gal));
     a.date=x.date;a.ref=x.ref;logEdit(a,`Was ${was}`);const after=l&&l.abv?taxLabel(l):null;
@@ -3972,11 +4064,15 @@ A.editAddition=d=>{const a=db.additions.find(x=>x.id===d.id);if(!a)return;const 
    'Amounts are recalculated from the rate and the gallons treated.')};
 A.delAddition=d=>{const a=db.additions.find(x=>x.id===d.id);if(!a)return;const l=L(a.lotId),w=db.workOrders.find(x=>x.no===a.ref&&x.status==='done');
   sheet('Remove this addition?',[{name:'reason',label:'Why?',placeholder:'Logged twice, wrong tank, never added…',full:true},...(w?[{name:'reopen',label:`Reopen ${w.no} so it shows up as still to do`,type:'check',value:true,full:true}]:[])],'Remove addition',x=>{
+    const de=l&&isWine(l)&&filedFor(bondOf(l),a.date)?dateErr(l,a.date):'';if(de)return de;const fx=additionEffects(a);
+    for(const y of fx.vol){const v=V(y.v);if(!v||v.lotId!==a.lotId||v.gal+0.01<y.gal)return`This added ${fmt(y.gal,1)} gal to ${y.v}, and ${y.v} no longer has them. Use Adjust gallons on the tank the cider is in now.`}
+    fx.vol.forEach(y=>{const v=V(y.v);v.gal=+(v.gal-y.gal).toFixed(2);if(v.gal<=0.01)emptyVessel(v,'Addition removed')});if(fx.op)db.ops=db.ops.filter(o=>o.id!==fx.op.id);
+    if(fx.use){fx.s.left=+(stockLeft(fx.s)+fx.use.qty).toFixed(4);fx.s.use=fx.s.use.filter(u=>u!==fx.use);if(fx.s.status==='empty')fx.s.status='ok'}
     const before=l&&l.abv?taxLabel(l):null;db.additions=db.additions.filter(q=>q.id!==a.id);
     voidRec('addition',{lotId:a.lotId,label:`${fDate(a.date)} ${a.items.map(i=>`${i.additive} ${fAmt(i.amount,i.amountUnit)}`).join(', ')}`,reason:x.reason,data:a});
     if(w&&x.reopen){w.status='open';delete w.doneAt;delete w.doneById;delete w.doneBy;logEdit(w,'Reopened when its addition was removed')}
     const after=l&&l.abv?taxLabel(l):null;save();closeSheet();render();toast(before&&after!==before?`Addition removed · tax class changed: ${before} → ${after}`:`Addition removed${w&&x.reopen?` · ${w.no} is open again`:''}`)},
-   `${a.items.map(i=>`${esc(i.additive)} ${fAmt(i.amount,i.amountUnit)}`).join(', ')} on ${fDate(a.date)}${l?` in ${esc(l.code)}`:''}. It comes off the lot's record and the tax class is rechecked.`)};
+   `${a.items.map(i=>`${esc(i.additive)} ${fAmt(i.amount,i.amountUnit)}`).join(', ')} on ${fDate(a.date)}${l?` in ${esc(l.code)}`:''}. It comes off the lot's record, any gallons it added come back out of the tank, stock it used goes back, and the tax class is rechecked.`)};
 A.editWO=d=>{const w=db.workOrders.find(x=>x.id===d.id);if(!w)return;const isAdd=w.type==='addition'&&w.items.length;
   const F=[{name:'title',label:'Title',value:w.title,full:true},{name:'due',label:'Due',type:'date',value:w.due},{name:'dueTime',label:'Time',type:'time',value:w.dueTime||''},
     {name:'assigneeId',label:'Assigned to',type:'select',options:[['','Unassigned'],...db.users.filter(u=>u.active).map(u=>[u.id,u.name])],value:w.assigneeId||'',add:['user']}];
@@ -4210,10 +4306,10 @@ A.logFraction=d=>{
       else if(r.source==='still'){const s=L(r.sourceLotId);base={varietal:r.batchName+(suf?` (${v.type.toLowerCase()})`:''),vintage:+today().slice(0,4),owner:s.owner,color:'clear',state:'wine',kind:'spirits',base:r.base,tons:0,pH:null,TA:null,brix0:null,blocks:[...s.blocks],parentId:s.id,abv:0,proofGalIn:0}}
       else if(r.source==='vessel'){const s=L(r.sourceLotId);base={varietal:s.varietal,vintage:s.vintage,owner:s.owner,color:s.color,state:s.state,tons:0,pH:s.pH,TA:s.TA,brix0:s.brix0,blocks:[...s.blocks],parentId:s.id}}
       else{const w=W(BIN(r.binIds[0]).wtId),bk=BK(w.blockId);base={varietal:bk.varietal,vintage:+w.date.slice(0,4),owner:w.owner,color:bk.color,state:m.type==='destemmer'?'must':'juice',tons:suf?0:runTons(r),pH:w.pH,TA:w.TA,brix0:w.brix,blocks:[...new Set(r.binIds.map(id=>W(BIN(id).wtId).blockId))],parentId:null}}
-      lot={id:uid('l'),code,abv:null,...base};db.lots.push(lot);
+      lot={id:uid('l'),code,abv:null,...base,startDate:today()};db.lots.push(lot);
     }
     if(r.source==='still'){const pg=v.gal*v.proof/100,gOld=lotGal(lot.id),pgOld=gOld*(lot.abv||0)*2/100;lot.abv=+((pgOld+pg)/(gOld+v.gal)*100/2).toFixed(1);
-      db.ops.push({id:uid('op'),date:today(),kind:'sp_produced',lotId:lot.id,gal:v.gal,pg:+pg.toFixed(2),ref:r.no,note:`${v.type} at ${v.proof} proof`})}
+      logOp({date:today(),kind:'sp_produced',lotId:lot.id,gal:v.gal,pg:+pg.toFixed(2),ref:r.no,note:`${v.type} at ${v.proof} proof`})}
     vs.lotId=lot.id;vs.gal+=v.gal;
     if(r.source==='vessel'){const sv=V(r.sourceVesselId);sv.gal=Math.max(0,sv.gal-v.gal)}
     r.fractions.push({id:uid('f'),type:v.type,gal:v.gal,vesselId:vs.id,lotId:lot.id,...(r.source==='still'?{proof:v.proof}:{})});
@@ -4228,16 +4324,17 @@ A.finishRun=d=>{
   r.binIds.forEach(id=>{BIN(id).status='processed'});
   if(r.source==='vessel'){const sv=V(r.sourceVesselId);if(sv.lotId===r.sourceLotId&&!r.fractions.some(f=>f.vesselId===sv.id))emptyVessel(sv,`Pressed out in ${r.no}`)}
   if(r.source==='still'){const sv=V(r.sourceVesselId),sl=L(r.sourceLotId);if(sv&&sv.lotId===sl?.id){sv.gal=+(sv.gal-r.chargeGal).toFixed(1);if(sv.gal<=.5)emptyVessel(sv,`Charged to ${r.no}`)}
-    if(sl&&isWine(sl))db.ops.push({id:uid('op'),date:today(),kind:KINDS[lotKind(sl)].family==='beer'?'b_distill':'distill',lotId:sl.id,gal:r.chargeGal,ref:r.no,note:'Charged to still'})}
+    if(sl&&isWine(sl))logOp({date:today(),kind:KINDS[lotKind(sl)].family==='beer'?'b_distill':'distill',lotId:sl.id,gal:r.chargeGal,ref:r.no,note:'Charged to still'})}
   save();render();toast(`${r.no} finished · ${fmt(runGal(r))} gal${r.source==='still'?` · ${fmt(runPG(r),1)} proof gal`:''}`);
 };
 A.addAddition=d=>{
   const v=V(d.id),l=L(v.lotId);if(!l){toast(`${v.code} is empty`);return}
-  sheet(`Log an addition · ${v.code}`,[additiveField('additive','Additive','','rate','unit'),{name:'rate',label:'Rate',type:'number',step:'any'},{name:'unit',label:'Rate unit',type:'select',options:Object.entries(UNITS),value:'g_hl'},{name:'date',label:'Date',type:'date',value:today()},{name:'note',label:'Note',full:true},{name:'photos',label:'Photos',type:'photos'}],'Log addition',x=>{
-    if(!x.additive||!x.rate)return'Pick the additive and enter the rate.';
+  sheet(`Log an addition · ${v.code}`,[additiveField('additive','Additive','','rate','unit'),{name:'rate',label:'Rate',type:'number',step:'any'},{name:'unit',label:'Rate unit',type:'select',options:Object.entries(UNITS),value:'g_hl'},{name:'addGal',label:'Gallons it adds to the tank',type:'number',step:'any',inputmode:'decimal',hint:'For juice, purée or syrup. Leave blank and a % of volume rate is counted in full; enter 0 if it adds nothing.'},{name:'date',label:'Date',type:'date',value:today()},{name:'note',label:'Note',full:true},{name:'photos',label:'Photos',type:'photos'}],'Log addition',x=>{
+    if(!x.additive||!x.rate)return'Pick the additive and enter the rate.';if(v.lotId!==l.id)return`${v.code} no longer holds ${l.code}.`;const de=dateErr(l,x.date);if(de)return de;
+    const add=x.addGal??(x.unit==='pct_vol'?v.gal*x.rate/100:0);if(add<0)return'The gallons it adds can\'t be less than zero.';if(v.gal+add>v.cap+0.05)return`${fmt(add,1)} gal more won't fit in ${v.code} (${fmt(v.cap)} gal).`;
     if(x.photos.length)storePhotos(x.photos,'vessel:'+v.id,`${x.additive} addition`).then(render);const before=l.abv?taxLabel(l):null,it=calcItem({additive:x.additive,rate:x.rate,unit:x.unit},v.gal);
-    db.additions.push({id:uid('ad'),date:x.date,lotId:l.id,vesselIds:[v.id],items:[it],ref:x.note||'Logged by hand',by:me().name});
-    const after=l.abv?taxLabel(l):null;save();closeSheet();render();toast(before&&after!==before?`Logged ${fAmt(it.amount,it.amountUnit)} · tax class changed: ${before} → ${after}`:`Logged ${fAmt(it.amount,it.amountUnit)} ${x.additive}`);
+    const ad={id:uid('ad'),date:x.date,lotId:l.id,vesselIds:[v.id],items:[it],ref:x.note||'Logged by hand',by:me().name};db.additions.push(ad);if(add>0)Object.assign(ad,addVolume(l,[v],add,x.date,x.note||'Addition',x.additive));
+    const after=l.abv?taxLabel(l):null;save();closeSheet();render();toast(before&&after!==before?`Logged ${fAmt(it.amount,it.amountUnit)} · tax class changed: ${before} → ${after}`:`Logged ${fAmt(it.amount,it.amountUnit)} ${x.additive}${add>0?` · ${v.code} now ${fmt(v.gal,1)} gal`:''}`);
   },`${fmt(v.gal,1)} gal of ${esc(l.code)}. Fruit, juice and flavors with alcohol can change the tax class, and you'll see it right away.`);
 };
 A.logReading=d=>{
@@ -4255,8 +4352,8 @@ A.logReading=d=>{
 // gallons leave v, some reach to (the same tank for a loop back), the rest is lost; losses on finished product go to TTB
 function moveLot(v,to,l,gal,loss,date,note,ref){const same_=to.id===v.id;
   v.gal=+(v.gal-(same_?0:gal)-loss).toFixed(2);if(!same_){to.lotId=l.id;const below=to.gal<0;to.gal=+(to.gal+gal).toFixed(2);to.needsClean=false;if(below&&Math.abs(to.gal)<=0.5)emptyVessel(to,'Gallons put right')}
-  if(v.gal<=0.5)emptyVessel(v,same_?`Emptied by ${ref}`:`Emptied by transfer to ${to.code}`);
-  if(loss>0&&isWine(l))db.ops.push({id:uid('op'),date,kind:'loss',lotId:l.id,gal:loss,ref:ref||`${v.code}→${to.code}`,note})}
+  if(loss>0&&isWine(l))logOp({date,kind:'loss',lotId:l.id,gal:loss,ref:ref||`${v.code}→${to.code}`,note});
+  if(v.gal<=0.5)drain(v,same_?`Emptied by ${ref}`:`Emptied by transfer to ${to.code}`,ref||`${v.code}→${to.code}`,date)}
 A.transfer=d=>{
   const v=V(d.id),l=L(v.lotId);if(!l){toast(`${v.code} is empty`);return}
   sheet(`Transfer from ${v.code}`,[{name:'to',label:'To vessel',type:'select',options:db.vessels.filter(x=>x.id!==v.id&&!isBarrel(x)&&(!x.lotId||x.lotId===l.id)).map(x=>[x.id,`${x.code} · ${x.lotId?fmt(x.gal)+' gal of '+l.code:x.needsClean?'empty, needs cleaning':'empty'} · ${fmt(x.cap)} gal`]),value:d.to||'',full:true,add:['tank']},
@@ -4265,7 +4362,7 @@ A.transfer=d=>{
     if(v.lotId!==l.id)return`${v.code} no longer holds ${l.code}. Someone changed it while this form was open. Close it and look at the tank.`;
     if(to.lotId&&to.lotId!==l.id)return`${to.code} now holds another lot. Pick a different vessel.`;
     if(!x.gal||x.gal<=0)return'Enter the gallons moved.';
-    const loss=x.loss||0;if(x.gal+loss>v.gal+0.01)return`${v.code} only has ${fmt(v.gal,1)} gal.`;
+    const loss=x.loss||0;if(loss<0)return"The loss can't be less than zero.";const de=dateErr(l,x.date);if(de)return de;if(x.gal+loss>v.gal+0.01)return`${v.code} only has ${fmt(v.gal,1)} gal.`;
     if(to.gal+x.gal>to.cap)return`${to.code} would overfill (${fmt(to.cap)} gal capacity).`;
     moveLot(v,to,l,x.gal,loss,x.date,'Transfer loss');
     if(d.wo)finishWO(d.wo,'');
@@ -4278,10 +4375,10 @@ A.complete=d=>{
   const kn=KINDS[lotKind(l)].name.toLowerCase(),wf=KINDS[lotKind(l)].family==='wine';
   sheet(`Fermentation complete · ${l.code}`,[{name:'date',label:'Date',type:'date',value:today()},{name:'abv',label:'Alcohol (% by volume)',type:'number',step:'0.1',inputmode:'decimal',value:projAbv(l)||'',hint:projAbv(l)?`Estimated ${fmt(projAbv(l),1)}% from the starting gravity. Use your lab number.`:''},
    {name:'pH',label:'pH',type:'number',step:'0.01',value:l.pH},{name:'TA',label:'TA (g/L)',type:'number',step:'0.1',value:l.TA},
-   ...(wf?[{name:'co2',label:'CO2 (g per 100 mL)',type:'number',step:'0.01',value:l.co2??'',hint:'Leave blank if still. Over 0.64 is taxed as carbonated wine.'},{name:'carb',label:'Carbonation',type:'select',options:[['forced','Forced (added CO2)'],['natural','Natural (fermented in bottle or tank)']],value:l.carb||'forced'}]:[])],`Mark as finished ${kn}`,x=>{
-    if(!x.abv)return'Enter the alcohol. It sets the tax class.';
-    Object.assign(l,{state:'wine',abv:x.abv,pH:x.pH,TA:x.TA,producedDate:x.date,...(wf?{co2:x.co2,carb:x.carb}:{})});
-    db.ops.push({id:uid('op'),date:x.date,kind:'produced',lotId:l.id,gal:+g.toFixed(1),ref:'',note:lotVessels(l.id).map(q=>q.code).join(', ')});
+   ...(wf?[{name:'co2',label:'CO2 (g per 100 mL)',type:'number',step:'0.01',value:l.co2??'',hint:'Leave blank if still. Hard cider, mead and wine under 8.5% are carbonated for tax over 0.64; anything else over 0.392.'},{name:'carb',label:'Carbonation',type:'select',options:[['forced','Forced (added CO2)'],['natural','Natural (fermented in bottle or tank)']],value:l.carb||'forced'}]:[])],`Mark as finished ${kn}`,x=>{
+    if(!x.abv)return'Enter the alcohol. It sets the tax class.';if(isWine(l))return`${l.code} is already finished.`;if(!x.date)return'Enter the date.';if(x.date>today())return'That date is in the future.';const g=lotGal(l.id),fd=wf&&filedFor(bondOf(l),x.date);if(fd)return`${periodName(fd.key)} is marked as filed. Use a later date, or reopen it on the TTB reports page.`;
+    Object.assign(l,{state:'wine',abv:x.abv,pH:x.pH,TA:x.TA,producedDate:x.date,...(wf?{co2:x.co2,carb:x.carb,labs:[{date:x.date,abv:x.abv,co2:x.co2??null,carb:x.carb||'forced'}]}:{})});
+    logOp({date:x.date,kind:'produced',lotId:l.id,gal:+g.toFixed(2),ref:'',note:lotVessels(l.id).map(q=>q.code).join(', ')});
     brixAdditions(l,Math.min(0,brixOf(l)),'Fermentation marked complete');
     save();closeSheet();render();toast(`${l.code} is finished · ${fmt(g)} gal produced · ${taxLabel(l)}`);
   },`Records ${fmt(g,1)} gal across ${lotVessels(l.id).map(q=>q.code).join(', ')} as produced by fermentation on ${KINDS[lotKind(l)].family==='beer'?"the Brewer's Report of Operations":esc(bondLabel(bondOf(l)))}. The tax class is worked out from the alcohol, carbonation and every addition logged to this lot.`);
@@ -4300,18 +4397,21 @@ function bottleSheet(v,o={}){
    {name:'units',label:(FORMATS[o.format]||{}).unit==='kegs'?'Kegs filled':'Cases packed',type:'number',inputmode:'numeric',value:o.units||''},
    {name:'sku',label:'SKU',value:o.sku||`${base}-${FORMATS[o.format||(['spirits','wine','mead'].includes(lotKind(l))?'btl750':'can12')].sfx}`},{name:'label',label:'Name on label',value:o.label||`${l.vintage} ${l.varietal}${lotKind(l)==='cider'?' Cider':''}`,full:true},...extra],run?'Finish run':'Record packaging',x=>{
     const f=FORMATS[x.format];if(!x.units||x.units<1)return`Enter the ${f.unit} packed.`;
-    const g=+(x.units*f.gal).toFixed(1);if(g>v.gal+0.5)return`${fmt(x.units)} ${f.unit} of ${f.name} needs ${fmt(g,1)} gal; ${v.code} has ${fmt(v.gal,1)}.`;
-    const loss=x.emptyTank?Math.max(0,+(v.gal-g).toFixed(1)):Math.max(0,x.loss||0);if(!x.emptyTank&&g+loss>v.gal+0.5)return`${fmt(g,1)} gal packed plus ${fmt(loss,1)} lost is more than the ${fmt(v.gal,1)} gal in ${v.code}.`;
+    const de=dateErr(l,x.date);if(de)return de;if(v.lotId!==l.id)return`${v.code} no longer holds ${l.code}.`;
+    const g=+(x.units*f.gal).toFixed(4);if(g>v.gal+0.5)return`${fmt(x.units)} ${f.unit} of ${f.name} needs ${fmt(g,1)} gal; ${v.code} has ${fmt(v.gal,1)}.`;
+    const loss=x.emptyTank?Math.max(0,+(v.gal-g).toFixed(2)):Math.max(0,x.loss||0);if(!x.emptyTank&&g+loss>v.gal+0.5)return`${fmt(g,1)} gal packed plus ${fmt(loss,1)} lost is more than the ${fmt(v.gal,1)} gal in ${v.code}.`;
     const start=x.start?joinDT(x.date,x.start):null;let end=x.end?joinDT(x.date,x.end):null;if(start&&end&&new Date(end)<=new Date(start))end=new Date(new Date(end).getTime()+864e5).toISOString(); // past midnight
     const downs=run?rd:(x.downMin>0?[{reason:x.downReason||'Other',min:x.downMin}]:[]),downM=downs.reduce((a,d)=>a+d.min,0);
     if(start&&end&&downM>(new Date(end)-new Date(start))/60000)return'There is more downtime than time between start and finish.';
     const no='BT-'+String(nextNo('bt')).padStart(3,'0'),sku=x.sku.toUpperCase();
     if(db.bottlings.some(b=>b.sku===sku&&(b.format||'btl750')!==x.format))return`${sku} is already used for another format. Give this one its own SKU.`;
-    v.gal=+(v.gal-g-loss).toFixed(1);if(v.gal<=0.5||x.emptyTank){v.gal=0;emptyVessel(v,`Emptied by packaging ${no}`)}
+    const mixed=db.bottlings.find(b=>b.sku===sku&&b.lotId!==l.id&&L(b.lotId)&&(L(b.lotId).owner!==l.owner||classAt(L(b.lotId),b.date)!==classAt(l,x.date)));if(mixed)return`${sku} is already used for ${L(mixed.lotId).code}, which ${L(mixed.lotId).owner!==l.owner?'belongs to someone else':'is in another tax class'}. Give this one its own SKU so the report stays right.`;
+    v.gal=+(v.gal-g-loss).toFixed(2);const last=v.gal<=0.5||x.emptyTank;
     const bt={id:uid('bt'),no,date:x.date,lotId:l.id,vesselId:v.id,cases:x.units,format:x.format,sku,label:x.label,gal:g,start,end,lineId:x.lineId||'',downMin:Math.round(downM),downs,rejects:x.rejects||0,loss,by:me().id,...(run?{packRunId:run.id}:{})};
     db.bottlings.push(bt);
-    db.ops.push({id:uid('op'),date:x.date,kind:'bottled',lotId:l.id,gal:g,ref:no,note:`${x.units} ${f.unit} ${f.name}`});
-    if(loss>0&&isWine(l))db.ops.push({id:uid('op'),date:x.date,kind:'loss',lotId:l.id,gal:loss,ref:no,note:'Packaging loss'});
+    logOp({date:x.date,kind:'bottled',lotId:l.id,gal:g,ref:no,note:`${x.units} ${f.unit} ${f.name}`});
+    if(loss>0&&isWine(l))logOp({date:x.date,kind:'loss',lotId:l.id,gal:loss,ref:no,note:'Packaging loss'});
+    if(last)drain(v,`Emptied by packaging ${no}`,no,x.date);
     if(run){Object.assign(run,{status:'done',end:end||new Date().toISOString(),bottlingId:bt.id,count:x.units})}
     const jb=o.job&&db.schedule.find(q=>q.id===o.job);if(jb){jb.done=new Date().toISOString();jb.lotId=l.id;jb.units=x.units;jb.format=x.format}
     const st=packStats(bt);save();closeSheet();if(jb)nav('plan',jb.date);else nav('packaging',null,run?'runs':null);
@@ -4392,7 +4492,7 @@ A.finishProc=d=>{const r=byId('cellarRuns',d.id);if(!r||r.status!=='running')ret
     if(r.status!=='running')return`${r.no} was already finished.`;if(v.lotId!==r.lotId)return`${v.code} no longer holds that lot.`;
     if(loop&&loss>x.gal)return'The loss is more than what ran through.';const err=loop?procCheck(v,v,l,x.gal,0):procCheck(v,to,l,x.gal,loss);if(err)return err;
     let end=joinDT(x.ed,x.et);if(new Date(end)<new Date(r.start)){if(new Date(r.start)-new Date(end)<60000)end=r.start;else return`It started at ${fT(new Date(r.start))} on ${fDate(iso(new Date(r.start)))}. The finish has to be after that.`}
-    if(new Date(end)>new Date(Date.now()+60000))return"The finish can't be in the future.";
+    if(new Date(end)>new Date(Date.now()+60000))return"The finish can't be in the future.";const de=dateErr(l,x.ed);if(de)return de;
     moveLot(v,to,l,x.gal,loss,x.ed,`${K.name} loss`,r.no);Object.assign(r,{galOut:x.gal,loss,end,note:x.note,status:'done',doneBy:me().id});
     save();closeSheet();render();toast(`${r.no} done · ${fmt(x.gal)} gal${loop?'':` to ${to.code}`}${loss?` · ${fmt(loss,1)} gal lost`:''}`)})};
 A.cancelProc=d=>{if(delArm!==d.id){delArm=d.id;render();setTimeout(()=>{if(delArm===d.id){delArm=null;render()}},4000);return}delArm=null;const r=byId('cellarRuns',d.id);if(!r||r.status!=='running')return;
@@ -4411,16 +4511,17 @@ A.juiceIn=(d={})=>{const kinds=enabledKinds().filter(k=>['cider','wine'].include
    {name:'product',label:'What is it',placeholder:'Dabinett juice',full:true},{name:'base',label:'Pressed from',type:'select',options:['apple','pear','grape','fruit'].map(k=>[k,BASES[k]]),value:kinds.includes('cider')?'apple':'grape',hint:'This decides the tax class.'},
    ...(kinds.length>1?[{name:'kind',label:'Making',type:'select',options:kinds.map(k=>[k,KINDS[k].name]),value:kinds.includes('cider')?'cider':kinds[0]}]:[]),
    {name:'gal',label:'Gallons',type:'number',inputmode:'decimal'},{name:'vesselId',label:'Into tank',type:'select',options:[['','Choose a tank'],...tanks.map(v=>[v.id,`${v.code} · ${v.lotId?`${L(v.lotId).code} · ${fmt(v.gal)} of ${fmt(v.cap)} gal`:`${v.needsClean?'empty, needs cleaning':'empty'} · ${fmt(v.cap)} gal`}`])],value:'',add:['tank']},
-   {name:'brix',label:'Brix',type:'number',step:'0.1',inputmode:'decimal'},{name:'pH',label:'pH',type:'number',step:'0.01',inputmode:'decimal'},{name:'TA',label:'TA (g/L)',type:'number',step:'0.1',inputmode:'decimal'},
+   {name:'brix',label:'Brix before fermentation',type:'number',step:'0.1',inputmode:'decimal',hint:'Already fermenting? Enter what it started at, or the alcohol estimate comes out low. At 0.5% alcohol or more it may count as wine received in bond: check with TTB.'},{name:'pH',label:'pH',type:'number',step:'0.01',inputmode:'decimal'},{name:'TA',label:'TA (g/L)',type:'number',step:'0.1',inputmode:'decimal'},
    {name:'color',label:'Color',type:'select',options:[['white','Golden'],['red','Amber'],['rose','Rosé']],value:'white'},{name:'ref',label:'BOL or load number'},{name:'date',label:'Date',type:'date',value:today()},
    {name:'code',label:'Lot code',placeholder:'Made for you if blank',hint:'Second tank from the same load? Use the same lot code.'}],'Receive juice',x=>{
-    if(!x.partyId)return'Say who it came from.';if(!(x.gal>0))return'Enter the gallons.';const v=V(x.vesselId);if(!v)return'Pick the tank it went into.';if(!x.date)return'Enter the date.';
+    if(!x.partyId)return'Say who it came from.';if(!(x.gal>0))return'Enter the gallons.';const v=V(x.vesselId);if(!v)return'Pick the tank it went into.';if(!x.date)return'Enter the date.';if(x.date>today())return'That date is in the future.';
     let code=(x.code||'').toUpperCase(),lot=code?db.lots.find(l=>l.code===code):null;if(!code&&!x.product)return'Say what it is, like Dabinett juice.';
     if(lot){if(!['juice','must'].includes(lot.state))return`${code} is already past juice. Use a new lot code.`;if(lot.owner!==x.owner)return`${code} belongs to ${ownerName(lot.owner)}.`}else if(code&&!x.product)return'Say what it is, like Dabinett juice.';
     if(v.lotId&&(!lot||v.lotId!==lot.id))return`${v.code} holds ${L(v.lotId).code}. Pick an empty tank, or enter ${L(v.lotId).code} as the lot code to add to it.`;
     if(v.gal+x.gal>v.cap+0.01)return`${v.code} would overfill (${fmt(v.cap-v.gal)} gal free).`;
     const isNew=!lot;if(isNew){const kind=x.kind||kinds[0]||'cider';code=code||juiceCode(x.product,x.date);lot={id:uid('l'),code,varietal:x.product,vintage:+x.date.slice(0,4),owner:x.owner,color:x.color,state:'juice',kind,base:x.base,tons:0,abv:null,pH:x.pH,TA:x.TA,brix0:x.brix,blocks:[],parentId:null};db.lots.push(lot)}
-    const j={id:uid('ji'),no:`JR-${String(nextNo('ji')).padStart(3,'0')}`,date:x.date,partyId:x.partyId,poId:x.poId||'',lotId:lot.id,vesselId:v.id,gal:x.gal,brix:x.brix,pH:x.pH,TA:x.TA,ref:x.ref,by:me().id,at:new Date().toISOString(),newLot:isNew};
+    const had0=lotGal(lot.id),brixWas=lot.brix0;if(!isNew&&x.brix!=null)lot.brix0=brixWas!=null&&had0>0?+((brixWas*had0+x.brix*x.gal)/(had0+x.gal)).toFixed(1):x.brix;
+    const j={id:uid('ji'),...(isNew?{}:{brixWas:brixWas??null}),no:`JR-${String(nextNo('ji')).padStart(3,'0')}`,date:x.date,partyId:x.partyId,poId:x.poId||'',lotId:lot.id,vesselId:v.id,gal:x.gal,brix:x.brix,pH:x.pH,TA:x.TA,ref:x.ref,by:me().id,at:new Date().toISOString(),newLot:isNew};
     (db.juiceIn=db.juiceIn||[]).push(j);v.lotId=lot.id;v.gal=+(v.gal+x.gal).toFixed(2);v.needsClean=false;
     const os=juiceOrdersFor(x.poId,lot.owner),had=lot.orderRefs||[];if(os.length)lot.orderRefs=[...had,...os.map(o=>({kind:ordersOf(o),id:o.id})).filter(o=>!had.some(h=>h.id===o.id))];
     const n=pressAdditions(v,lot,j.no);save();closeSheet();nav('vessel',v.id);toast(`${j.no}: ${fmt(x.gal)} gal into ${v.code} as ${lot.code}${n?` · ${n} work order${n>1?'s':''} created`:''}`)},
@@ -4429,7 +4530,7 @@ A.juiceIn=(d={})=>{const kinds=enabledKinds().filter(k=>['cider','wine'].include
 function juiceUndoable(j){const v=V(j.vesselId),l=L(j.lotId);return!!(v&&l&&v.lotId===l.id&&l.state==='juice'&&v.gal>=j.gal-0.01&&!(db.cellarRuns||[]).some(r=>r.lotId===l.id)&&!db.additions.some(a=>a.lotId===l.id)&&!db.readings.some(r=>r.lotId===l.id)&&!db.lots.some(x=>(x.parents||[]).some(p=>p.lotId===l.id)))}
 A.delJuice=d=>{const j=byId('juiceIn',d.id);if(!j)return;if(!juiceUndoable(j)){toast("This juice has been worked on since, so the arrival can't be removed.");return}
   if(delArm!==d.id){delArm=d.id;render();setTimeout(()=>{if(delArm===d.id){delArm=null;render()}},4000);return}delArm=null;const v=V(j.vesselId),l=L(j.lotId);
-  db.juiceIn=db.juiceIn.filter(x=>x.id!==j.id);v.gal=+(v.gal-j.gal).toFixed(2);if(v.gal<=0.01){dropPressWOs(v,l);v.gal=0;v.lotId=null;v.needsClean=true}else pressAdditions(v,l,j.no);
+  db.juiceIn=db.juiceIn.filter(x=>x.id!==j.id);if(j.brixWas!==undefined)l.brix0=j.brixWas;v.gal=+(v.gal-j.gal).toFixed(2);if(v.gal<=0.01){dropPressWOs(v,l);v.gal=0;v.lotId=null;v.needsClean=true}else pressAdditions(v,l,j.no);
   if(!lotInUse(l)){db.lots=db.lots.filter(x=>x.id!==l.id);db.workOrders=db.workOrders.filter(w=>!(w.status==='open'&&w.lotId===l.id))}
   voidRec('juice',{no:j.no,label:`${l.code} · ${fmt(j.gal)} gal from ${P(j.partyId).name}`,reason:'Removed'});save();render();toast(`${j.no} removed`)};
 function juiceTable(list,title='Juice arrivals'){const js=(list||db.juiceIn||[]).slice().sort((a,b)=>(b.at||b.date).localeCompare(a.at||a.date)).slice(0,50);
@@ -4452,6 +4553,59 @@ function downtimeTab(){const days=+(view.id||30),from=iso(new Date(Date.now()-da
    <div><span class="label">Line efficiency</span><b>${avg('oee')!=null?fmt(avg('oee')*100):'—'}${avg('oee')!=null?'%':''}</b><span class="small muted">average of runs</span></div><div><span class="label">Speed vs target</span><b>${avg('P')!=null?fmt(Math.min(1.5,avg('P'))*100):'—'}${avg('P')!=null?'%':''}</b><span class="small muted">while running</span></div></div>
   ${rows.length?`<section><h2>Where the time went</h2><div class="card bars">${rows.map(([r,x],i)=>`<div class="brow"><span class="nm">${esc(r)}</span><span class="btrack"><span class="bbar${i?' dim':''}" style="width:${(x.min/rows[0][1].min*100).toFixed(1)}%"></span></span><span class="val">${fmt(x.min)} min · ${fmt(x.min/tot*100)}%</span></div>`).join('')}</div>
    <p class="small muted">${esc(rows[0][0])} cost the most line time: ${fmt(rows[0][1].min)} minutes over ${rows[0][1].n} stop${rows[0][1].n>1?'s':''}. Fixing the top one or two reasons usually gets back the most time.</p></section>`:empty('No downtime recorded in this period. Start packaging runs from this page, or enter downtime when you record packaging.')}`}
+/* corrections and the entries that aren't a transfer, a run or a shipment */
+A.adjustTank=d=>{const v=V(d.id),l=v&&L(v.lotId);if(!l)return;const fin=isWine(l);
+  sheet(`Adjust gallons · ${v.code}`,[{name:'why',label:'What happened',type:'select',options:[['loss','Dumped, spilled or leaked'],['testing','Taken for samples or tasting'],['inv_loss','Measured less than the record'],['inv_gain','Measured more than the record']],full:true},
+   {name:'gal',label:'How many gallons',type:'number',step:'any',inputmode:'decimal'},{name:'date',label:'Date',type:'date',value:today()},{name:'note',label:'Note',full:true,placeholder:'Who measured, what was wrong'}],'Save adjustment',x=>{
+    if(!(x.gal>0))return'Enter the gallons, as a number above zero.';if(!x.note)return'Say what happened. It stays on the record.';if(v.lotId!==l.id)return`${v.code} no longer holds ${l.code}.`;const de=dateErr(l,x.date);if(de)return de;
+    const up=x.why==='inv_gain';if(!up&&x.gal>v.gal+0.01)return`${v.code} only has ${fmt(v.gal,1)} gal.`;if(up&&v.gal+x.gal>v.cap+0.05)return`${v.code} holds ${fmt(v.cap)} gal.`;
+    v.gal=+(v.gal+(up?x.gal:-x.gal)).toFixed(2);if(fin)logOp({date:x.date,kind:x.why,lotId:l.id,gal:x.gal,ref:v.code,note:x.note});logEdit(l,`${v.code}: ${up?'+':'−'}${fmt(x.gal,1)} gal. ${KIND[x.why]}. ${x.note}`);
+    if(!up&&v.gal<=0.5)drain(v,'Emptied by an adjustment',v.code,x.date);save();closeSheet();render();toast(`${v.code} now ${fmt(v.gal,1)} gal`)},
+   fin?'This goes on the TTB report. If a number was typed wrong, open the report and tap Correct on that entry instead.':'Not finished yet, so this changes the tank but not the TTB report.')};
+const CASE_WHY=[['b_break','Broken or damaged'],['b_taste','Samples or tasting'],['b_return','Returned to us after shipping taxpaid'],['b_dump','Dumped back into a tank'],['b_export','Exported'],['b_short','Count is short'],['b_gain','Count is over']];
+A.adjustCases=d=>{const k=skus().find(x=>x.sku===d.sku);if(!k)return;
+  sheet(`Adjust ${k.sku}`,[{name:'why',label:'What happened',type:'select',options:CASE_WHY,full:true,onChange:w=>{const f=$('#f_to');if(f)f.closest('.field').hidden=w!=='b_dump'}},{name:'n',label:k.unit==='kegs'?'Kegs':'Cases (a part case is fine, like 0.5)',type:'number',step:'any',inputmode:'decimal'},
+   {name:'to',label:'Into tank',type:'select',options:[['','Only when dumped back into a tank'],...db.vessels.filter(v=>!isBarrel(v)&&(!v.lotId||isWine(L(v.lotId)))).map(v=>[v.id,`${v.code} · ${v.lotId?L(v.lotId).code+' · '+fmt(v.gal)+' gal':'empty'}`])],full:true},{name:'date',label:'Date',type:'date',value:today()},{name:'note',label:'Note',full:true}],'Save adjustment',x=>{
+    if(!(x.n>0))return`Enter how many ${k.unit}.`;if(!x.note)return'Say what happened. It stays on the record.';const up=['b_return','b_gain'].includes(x.why),now=skus().find(q=>q.sku===k.sku);if(!up&&x.n>now.onHand)return`Only ${fmt(now.onHand)} ${k.unit} on hand.`;
+    const last=db.bottlings.filter(b=>b.sku===k.sku).sort((a,b)=>b.date.localeCompare(a.date))[0],al=up?[{b:last,qty:x.n}]:allocCases(k.sku,x.n),to=x.why==='b_dump'?V(x.to):null;
+    for(const a of al){const de=x.date<a.b.date?`${k.sku} was packed on ${fDateY(a.b.date)}. Use that date or later.`:dateErr(L(a.b.lotId),x.date);if(de)return de}
+    if(x.why==='b_dump'){if(!to)return'Pick the tank it went into.';if(al.length>1&&new Set(al.map(a=>a.b.lotId)).size>1)return'These cases come from more than one lot. Dump them in smaller amounts.';if(to.lotId&&to.lotId!==al[0].b.lotId)return`${to.code} holds another lot. Dump into an empty tank, then blend.`;if(to.gal+x.n*k.galPer>to.cap+0.05)return`That won't fit in ${to.code}.`}
+    al.forEach(({b,qty})=>{const g=+(qty*k.galPer).toFixed(4);db.caseAdj=db.caseAdj||[];db.caseAdj.push({id:uid('ca'),date:x.date,sku:k.sku,btId:b.id,lotId:b.lotId,qty:up?qty:-qty,kind:x.why,note:x.note,by:me().id,at:new Date().toISOString()});
+      logOp({date:x.date,kind:x.why,lotId:b.lotId,btDate:b.date,gal:g,ref:k.sku,note:`${fmt(qty,qty%1?2:0)} ${k.unit}. ${x.note}`});if(to){to.lotId=b.lotId;to.gal=+(to.gal+g).toFixed(2);to.needsClean=false}});
+    save();closeSheet();render();toast(`${k.sku}: ${fmt(skus().find(q=>q.sku===k.sku).onHand,x.n%1?2:0)} ${k.unit} on hand`)},`${fmt(k.onHand,k.onHand%1?2:0)} ${k.unit} on hand.`);
+  const f=$('#f_to');if(f)f.closest('.field').hidden=true};
+const finishedFields=(what)=>[{name:'product',label:'What is it',placeholder:'Dabinett cider',full:true},...(enabledKinds().filter(k=>KINDS[k].family==='wine').length>1?[{name:'kind',label:'Product',type:'select',options:enabledKinds().filter(k=>KINDS[k].family==='wine').map(k=>[k,KINDS[k].name])}]:[]),
+  {name:'base',label:'Mostly fermented from',type:'select',options:['apple','pear','grape','honey','fruit'].map(k=>[k,BASES[k]]),value:has('cidery')?'apple':has('winery')?'grape':'honey'},{name:'abv',label:'Alcohol (% by volume)',type:'number',step:'0.1',inputmode:'decimal'},{name:'co2',label:'CO2 (g per 100 mL)',type:'number',step:'0.01',inputmode:'decimal',hint:'Leave blank if still. Hard cider, mead and wine under 8.5% are carbonated for tax over 0.64; anything else over 0.392.'},
+  {name:'carb',label:'Carbonation',type:'select',options:[['forced','Forced (added CO2)'],['natural','Natural']]},{name:'owner',label:'Belongs to',type:'select',options:ownerOpts(),value:'OURS',add:['client']}];
+const finishedLot=(x,code)=>{const kind=x.kind||enabledKinds().find(k=>KINDS[k].family==='wine')||'cider',l={id:uid('l'),code,varietal:x.product,vintage:+x.date.slice(0,4),owner:x.owner,color:KINDS[kind].color,state:'wine',kind,base:x.base,tons:0,abv:x.abv,co2:x.co2,carb:x.carb,labs:[{date:x.date,abv:x.abv,co2:x.co2??null,carb:x.carb}],pH:null,TA:null,brix0:null,blocks:[],parentId:null,carried:true,producedDate:x.date};db.lots.push(l);return l};
+A.bondIn=()=>{const from=db.parties.filter(p=>['vendor','client','customer'].includes(p.type));
+  sheet('Bulk received in bond',[{name:'partyId',label:'Came from',type:'select',options:[['','Choose the bonded premises'],...from.map(p=>[p.id,`${p.name}${p.bondNo?' · '+p.bondNo:''}`])],full:true,add:['vendor','client']},...finishedFields(),
+   {name:'gal',label:'Gallons',type:'number',step:'any',inputmode:'decimal'},{name:'vesselId',label:'Into tank',type:'select',options:[['','Choose an empty tank'],...db.vessels.filter(v=>!isBarrel(v)&&!v.lotId).map(v=>[v.id,`${v.code} · ${fmt(v.cap)} gal`])],add:['tank']},{name:'ref',label:'BOL or transfer record'},{name:'code',label:'Lot code',placeholder:'Made for you if blank'},{name:'date',label:'Date',type:'date',value:today()}],'Receive in bond',x=>{
+    if(!x.partyId)return'Say who it came from.';if(!x.product)return'Say what it is.';if(!(x.abv>0))return'Enter the alcohol. It sets the tax class.';if(!(x.gal>0))return'Enter the gallons.';const v=V(x.vesselId);if(!v||v.lotId)return'Pick an empty tank.';if(x.gal>v.cap+0.05)return`${v.code} holds ${fmt(v.cap)} gal.`;
+    if(!x.date||x.date>today())return'Check the date.';const bond=bondOf({owner:x.owner}),fd=filedFor(bond,x.date);if(fd)return`${periodName(fd.key)} is marked as filed. Use a later date, or reopen it on the TTB reports page.`;
+    const code=(x.code||'').toUpperCase()||juiceCode(x.product.replace(/\b(cider|wine|mead)\b/gi,''),x.date).replace('J-','B-');if(db.lots.some(l=>l.code===code))return`${code} is already a lot code. Pick another.`;
+    const l=finishedLot(x,code);l.fromId=x.partyId;v.lotId=l.id;v.gal=+x.gal.toFixed(2);v.needsClean=false;logOp({date:x.date,kind:'received',lotId:l.id,gal:x.gal,ref:x.ref||code,note:'From '+P(x.partyId).name});save();closeSheet();nav('vessel',v.id);toast(`${fmt(x.gal)} gal received in bond as ${code} · ${taxLabel(l)}`)},
+   'For finished cider, wine or mead that comes in under bond, tax not paid. Unfermented juice goes under Juice arrival.')};
+A.openingCases=()=>sheet('Add packaged goods you already have',[...finishedFields(),{name:'format',label:'Format',type:'select',options:Object.entries(FORMATS).map(([k,f])=>[k,f.name]),full:true},{name:'units',label:'Cases or kegs on hand',type:'number',inputmode:'numeric'},{name:'sku',label:'SKU'},{name:'date',label:'On hand as of',type:'date',value:today(),hint:'Use the first day of the first period you will report from here.'}],'Add to inventory',x=>{
+    if(!x.product)return'Say what it is.';if(!(x.abv>0))return'Enter the alcohol. It sets the tax class.';if(!(x.units>0))return'Enter how many are on hand.';if(!x.sku)return'Enter the SKU.';if(!x.date||x.date>today())return'Check the date.';const sku=x.sku.toUpperCase();if(db.bottlings.some(b=>b.sku===sku))return`${sku} is already on record. Use Adjust next to it.`;
+    const fd=filedFor(bondOf({owner:x.owner}),x.date);if(fd)return`${periodName(fd.key)} is marked as filed. Reopen it on the TTB reports page first.`;let code='OPEN-'+sku,n=2;while(db.lots.some(l=>l.code===code))code=`OPEN-${sku}-${n++}`;
+    const l=finishedLot(x,code),f=FORMATS[x.format],g=+(x.units*f.gal).toFixed(4),no='BT-'+String(nextNo('bt')).padStart(3,'0');db.bottlings.push({id:uid('bt'),no,date:x.date,lotId:l.id,vesselId:'',cases:x.units,format:x.format,sku,label:x.product,gal:g,start:null,end:null,lineId:'',downMin:0,downs:[],rejects:0,loss:0,opening:true,by:me().id});
+    logOp({date:x.date,kind:'b_opening',lotId:l.id,btDate:x.date,gal:g,ref:no,note:`${x.units} ${f.unit} on hand at the start`});save();closeSheet();nav('packaging');toast(`${sku} added · ${fmt(x.units)} ${f.unit}`)},'For cases and kegs that were packed before you started with Bin to Bottle.');
+// Put right a number that was typed wrong. The difference goes back into, or out of, the tank it belongs to.
+A.fixOp=d=>{const o=db.ops.find(x=>x.id===d.id),l=o&&L(o.lotId);if(!l)return;const bt=o.kind==='bottled'?db.bottlings.find(b=>b.no===o.ref&&b.lotId===l.id):null,f=bt&&fmtOf(bt);
+  if(o.kind==='bottled'&&!bt){toast('That packaging run is no longer on record.');return}
+  const vs=db.vessels.filter(v=>v.lotId===l.id||(!v.lotId&&!isBarrel(v)));
+  sheet(`Correct · ${KIND[o.kind]}`,[bt?{name:'n',label:`${f.unit==='kegs'?'Kegs':'Cases'} really packed`,type:'number',inputmode:'numeric',value:bt.cases}:{name:'n',label:'Gallons it should have been',type:'number',step:'any',inputmode:'decimal',value:o.gal},
+   {name:'v',label:'Tank the difference goes back to, or comes from',type:'select',options:[['','Choose a tank'],...vs.map(v=>[v.id,`${v.code} · ${v.lotId?fmt(v.gal,1)+' gal of '+l.code:'empty'}`])],value:(vs.find(v=>v.lotId===l.id)||{}).id||'',full:true},{name:'why',label:'What was wrong',full:true,placeholder:'Typed 400 instead of 40'}],'Save correction',x=>{
+    if(x.n==null||x.n<0)return'Enter the right number.';if(!x.why)return'Say what was wrong. It stays on the record.';const de=dateErr(l,o.date);if(de)return de;const g=bt?+(x.n*f.gal).toFixed(4):x.n,delta=+(g-o.gal).toFixed(4);if(Math.abs(delta)<0.0001)return'That is the number already on record.';
+    if(bt){const k=skus().find(q=>q.sku===bt.sku);if(k.onHand+x.n-bt.cases<0)return`${fmt(k.bottled-k.onHand)} ${f.unit} of ${bt.sku} have already gone out.`}
+    const v=V(x.v),dv=SIGN_A[o.kind]*delta;if(!v||(v.lotId&&v.lotId!==l.id))return`Pick a tank holding ${l.code}, or an empty one.`;if(v.gal+dv<-0.01)return`${v.code} only has ${fmt(v.gal,1)} gal, and this takes ${fmt(-dv,1)} out.`;if(v.gal+dv>v.cap+0.05)return`${fmt(dv,1)} gal more won't fit in ${v.code}.`;
+    const was=o.gal;v.lotId=l.id;v.needsClean=false;v.gal=+(v.gal+dv).toFixed(2);if(bt){logEdit(bt,`Was ${bt.cases}. ${x.why}`);bt.cases=x.n;bt.gal=g}
+    o.gal=g;if(bt)o.note=`${x.n} ${f.unit} ${f.name}`;logEdit(o,`Was ${fmt(was,1)} gal. ${x.why}`);logEdit(l,`${KIND[o.kind]} on ${fDate(o.date)} corrected from ${fmt(was,1)} to ${fmt(g,1)} gal. ${x.why}`);if(v.gal<=0.01)emptyVessel(v,'Emptied by a correction');
+    if(g===0&&!bt)db.ops=db.ops.filter(q=>q.id!==o.id);save();closeSheet();render();toast(`Corrected to ${fmt(g,1)} gal · ${v.code} ${dv>0?'+':'−'}${fmt(Math.abs(dv),1)} gal`)},
+   `Recorded as ${fmt(o.gal,1)} gal on ${fDateY(o.date)}${o.note?' ('+esc(o.note)+')':''}.`)};
+A.fileTTB=d=>{const [a,b]=monthRange(d.p);if(b>today())return;(db.ttbFiled=db.ttbFiled||[]).push({id:uid('tf'),bond:d.id,key:d.p,at:new Date().toISOString(),by:me().id,totals:ttbTotals(ttb(d.id,d.p))});save();render();toast(`${periodName(d.p)} marked as filed`)};
+A.unfileTTB=d=>{if(delArm!==d.id){delArm=d.id;render();setTimeout(()=>{if(delArm===d.id){delArm=null;render()}},4000);return}delArm=null;const f=(db.ttbFiled||[]).find(x=>x.id===d.id);if(!f)return;db.ttbFiled=db.ttbFiled.filter(x=>x.id!==d.id);voidRec('ttbFiled',{label:`${periodName(f.key)} reopened`,data:f});save();render();toast(`${periodName(f.key)} is open again`)};
 A.bottle=d=>bottleSheet(V(d.id));
 A.bottleAny=()=>{
   const vs=db.vessels.filter(v=>!isBarrel(v)&&isWine(L(v.lotId))&&v.gal>0);
@@ -4459,7 +4613,7 @@ A.bottleAny=()=>{
   sheet('Package a lot',[{name:'v',label:'From vessel',type:'select',options:vs.map(v=>[v.id,`${v.code} · ${L(v.lotId).code} · ${fmt(v.gal,1)} gal`]),full:true}],'Next',x=>{bottleSheet(V(x.v));return 'KEEP'});
 };
 A.sensor=d=>{const v=V(d.id);sheet(`Temperature sensor · ${v.code}`,[{name:'s',label:'Sensor ID',value:v.sensor,placeholder:'e.g. TT-'+v.code.slice(2),full:true}],'Save',x=>{v.sensor=x.s;save();closeSheet();render();toast(x.s?'Sensor assigned':'Sensor removed')},'Assign the probe now so live temperatures land on the right tank once the feed is connected.')};
-A.labResults=d=>{const l=L(d.id);sheet(`Lab results · ${l.code}`,[{name:'pH',label:'pH',type:'number',step:'0.01',value:l.pH},{name:'TA',label:'TA (g/L)',type:'number',step:'0.1',value:l.TA},{name:'abv',label:'Alcohol %',type:'number',step:'0.1',value:l.abv},{name:'co2',label:'CO2 (g per 100 mL)',type:'number',step:'0.01',value:l.co2??''},{name:'carb',label:'Carbonation',type:'select',options:[['forced','Forced'],['natural','Natural']],value:l.carb||'forced'}],'Save',x=>{const before=taxLabel(l);Object.assign(l,{pH:x.pH,TA:x.TA,abv:x.abv,co2:x.co2,carb:x.carb});if(taxLabel(l)!==before)toast(`Tax class is now ${taxLabel(l)}`);save();closeSheet();render();toast('Lab results saved')},'These values print on sales orders and BOLs.')};
+A.labResults=d=>{const l=L(d.id);sheet(`Lab results · ${l.code}`,[{name:'pH',label:'pH',type:'number',step:'0.01',value:l.pH},{name:'TA',label:'TA (g/L)',type:'number',step:'0.1',value:l.TA},{name:'abv',label:'Alcohol %',type:'number',step:'0.1',value:l.abv},{name:'co2',label:'CO2 (g per 100 mL)',type:'number',step:'0.01',value:l.co2??'',hint:'Leave blank if still. Hard cider, mead and wine under 8.5% are carbonated for tax over 0.64; anything else over 0.392.'},{name:'carb',label:'Carbonation',type:'select',options:[['forced','Forced'],['natural','Natural']],value:l.carb||'forced'},{name:'date',label:'True from',type:'date',value:today(),hint:'The day you carbonated or tested it. To fix a number that was wrong from the start, use the day it was finished.'}],'Save',x=>{const before=taxLabel(l),moved=+(x.abv||0)!==+(l.abv||0)||+(x.co2||0)!==+(l.co2||0)||x.carb!==(l.carb||'forced');if(moved){const de=dateErr(l,x.date);if(de)return de}Object.assign(l,{pH:x.pH,TA:x.TA});if(moved)isWine(l)?setLabs(l,x,x.date):Object.assign(l,{abv:x.abv,co2:x.co2,carb:x.carb});if(taxLabel(l)!==before)toast(`Tax class is now ${taxLabel(l)}`);save();closeSheet();render();toast('Lab results saved')},'These values print on sales orders and BOLs.')};
 
 /* schedule actions */
 A.editJob=d=>{
@@ -4522,14 +4676,19 @@ function repeatWO(w){const r=w.repeat;if(!r||!r.every)return null;const d=dt(w.d
   step();while(iso(d)<=today())step();
   return newWO({type:w.type,title:w.title,vesselIds:[...(w.vesselIds||[])],lotId:w.lotId,eqId:w.eqId,gal:w.gal,items:(w.items||[]).map(i=>({...i})),notes:'',repeat:{...r},assigneeId:w.assigneeId,due:iso(d),dueTime:w.dueTime||'',
     checklist:(w.checklist||[]).map(s=>({t:s.t,done:false})),source:`Repeats ${repeatTxt(r)}. Last done ${fDate(today())}.`})}
+// Topping replaces what the wood took: it leaves the tank it came from and goes down as a loss
+function topFrom(w,o){const s=o.from&&V(o.from),l=s&&L(s.lotId),bl=L(w.lotId)||L(V(w.vesselIds[0])?.lotId);if(!l||!bl||!(o.gal>0))return;
+  s.gal=+(s.gal-o.gal).toFixed(2);if(isWine(bl)){if(l.id!==bl.id)logOp({date:today(),kind:'blend',lotId:l.id,into:bl.id,gal:o.gal,ref:w.no,note:'Topping'});logOp({date:today(),kind:'loss',lotId:bl.id,gal:o.gal,ref:w.no,note:'Lost to the wood, topped up'})}
+  if(s.gal<=0.5)drain(s,'Emptied for topping',w.no,today())}
 // The one place a work order gets completed, from its form or from a list. o: by, note, method, recalc, gal, meter, back
 function completeWO(w,o={}){
   const skipped=(w.checklist||[]).filter(s=>!s.done).length,note=[o.note,skipped&&!o.allSteps?`${skipped} checklist step${skipped>1?'s':''} not ticked`:''].filter(Boolean).join('. ');
   if(o.allSteps)(w.checklist||[]).forEach(s=>{if(!s.done){s.done=true;s.by=(U(o.by)||me()).id;s.at=new Date().toISOString()}});
   if(w.type==='addition'){if(o.recalc){const cur=w.vesselIds.reduce((a,id)=>a+(V(id)?.gal||0),0);w.items=w.items.map(it=>calcItem(it,cur));w.gal=cur}
-    finishWO(w.id,o.by,note);db.additions.push({id:uid('ad'),date:today(),lotId:w.lotId,vesselIds:w.vesselIds,items:w.items,ref:w.no,by:userName(o.by||me().id)})}
+    finishWO(w.id,o.by,note);const ad={id:uid('ad'),date:today(),lotId:w.lotId,vesselIds:w.vesselIds,items:w.items,ref:w.no,by:userName(o.by||me().id)};db.additions.push(ad);
+    const l=L(w.lotId),vs=w.vesselIds.map(V).filter(v=>v&&v.lotId===w.lotId&&v.gal>0),add=o.addGal??w.items.reduce((a,i)=>a+(i.amountUnit==='gal'?i.amount||0:0),0);if(l&&vs.length&&add>0)Object.assign(ad,addVolume(l,vs,+add.toFixed(2),today(),w.no,names(w.items)))}
   else if(w.type==='clean'){w.vesselIds.forEach(id=>{const v=V(id);if(v)v.needsClean=false});finishWO(w.id,o.by,[o.method||(w.vesselIds.some(id=>isBarrel(V(id)))?'Hot water and sulfur':'Caustic, citric rinse'),note].filter(Boolean).join('. '))}
-  else if(w.type==='top'){w.vesselIds.forEach(id=>{const v=V(id);if(v)v.lastTopped=today()});finishWO(w.id,o.by,o.gal?`${o.gal} gal topping cider. ${note}`:note)}
+  else if(w.type==='top'){topFrom(w,o);w.vesselIds.forEach(id=>{const v=V(id);if(v)v.lastTopped=today()});finishWO(w.id,o.by,o.gal?`${o.gal} gal topping cider. ${note}`:note)}
   else if(w.type==='maint'){const p=(db.pmPlans||[]).find(x=>x.id===w.planId);if(o.meter!=null)logMeterVal(w.eqId,o.meter);GEN++;
     if(p){const u=eqUsage(p.eqId);p.lastDone={date:today(),tons:+u.tons.toFixed(2),hours:+u.hours.toFixed(2),runs:u.runs,wo:w.no};p.cycle=(p.cycle||0)+1}finishWO(w.id,o.by,note)}
   else if(w.type==='repair'){const e=eqById(w.eqId);if(e&&o.back!==false&&e.status==='down'&&!db.workOrders.some(x=>x!==w&&x.status==='open'&&x.type==='repair'&&x.eqId===e.id&&x.downAt)){e.status='ok'}if(w.downAt&&!w.upAt&&o.back!==false)w.upAt=new Date().toISOString();finishWO(w.id,o.by,note)}
@@ -4548,12 +4707,15 @@ A.doneWO=d=>{
     if(x.photos&&x.photos.length)storePhotos(x.photos,'wo:'+w.id).then(render);const nx=completeWO(w,{by:x.by,note:x.note,...o});save();closeSheet();render();toast(msg+(nx?` · next one due ${fDate(nx.due)}`:''))};
   if(w.type==='addition'){
     const cur=w.vesselIds.reduce((a,id)=>a+(V(id)?.gal||0),0),diff=Math.abs(cur-(w.gal||0))>1;
-    sheet(`Complete ${w.no}`,[...(diff?[{name:'recalc',label:`Recalculate for current volume (${fmt(cur,1)} gal instead of ${fmt(w.gal,1)})`,type:'check',value:true,full:true}]:[]),...skipF,by,note,ph],'Mark done',x=>finish(x,{recalc:x.recalc},`${w.no} done · logged to ${L(w.lotId)?.code||'the vessel'}`),
+    sheet(`Complete ${w.no}`,[...(diff?[{name:'recalc',label:`Recalculate for current volume (${fmt(cur,1)} gal instead of ${fmt(w.gal,1)})`,type:'check',value:true,full:true}]:[]),...(w.items.some(i=>i.amountUnit==='gal')?[{name:'addGal',label:'Gallons it added to the tank',type:'number',step:'any',inputmode:'decimal',hint:'Leave blank to count the full amount.'}]:[]),...skipF,by,note,ph],'Mark done',x=>finish(x,{recalc:x.recalc,addGal:x.addGal??undefined},`${w.no} done · logged to ${L(w.lotId)?.code||'the vessel'}`),
       `${esc(w.title)} in ${w.vesselIds.join(', ')}: ${w.items.map(it=>`${esc(it.additive)} <b>${fAmt(it.amount,it.amountUnit)}</b>`).join(', ')}.`);return}
   if(w.type==='clean'){
     sheet(`Complete ${w.no}`,[{name:'method',label:'Method',type:'select',options:[['Caustic, citric rinse','Caustic, then citric rinse'],['Peracetic acid','Peracetic acid'],['Ozone','Ozone'],['Steam','Steam'],['Hot water and sulfur','Hot water, then sulfur (barrels)']],value:w.vesselIds.some(id=>isBarrel(V(id)))?'Hot water and sulfur':'Caustic, citric rinse'},...skipF,by,note,ph],'Mark clean',x=>finish(x,{method:x.method},`${w.vesselIds.length>1?w.vesselIds.length+' vessels':w.vesselIds[0]} marked clean`));return}
   if(w.type==='top'){
-    sheet(`Complete ${w.no}`,[{name:'gal',label:'Topping cider used (gal)',type:'number',value:w.gal||''},...skipF,by,note,ph],'Mark topped',x=>finish(x,{gal:x.gal},'Barrels topped'));return}
+    const bl=L(w.lotId)||L(V(w.vesselIds[0])?.lotId),src=db.vessels.filter(v=>v.lotId&&v.gal>0&&!w.vesselIds.includes(v.id)&&lotKind(L(v.lotId))===lotKind(bl)&&isWine(L(v.lotId))===isWine(bl)&&L(v.lotId).owner===bl?.owner);
+    sheet(`Complete ${w.no}`,[{name:'gal',label:'Topping cider used (gal)',type:'number',value:w.gal||''},{name:'from',label:'Where it came from',type:'select',options:[['','Choose a tank or barrel'],...src.map(v=>[v.id,`${v.code} · ${L(v.lotId).code} · ${fmt(v.gal,1)} gal`])],value:(src.find(v=>v.lotId===bl?.id)||{}).id||'',full:true,hint:'The gallons come out of it and count as the loss to the wood.'},...skipF,by,note,ph],'Mark topped',x=>{
+      if(x.gal>0){const s=V(x.from);if(!s||!s.lotId)return'Pick the tank or barrel the topping cider came from.';if(x.gal>s.gal+0.01)return`${s.code} only has ${fmt(s.gal,1)} gal.`;const de=dateErr(bl,today());if(de)return de}
+      return finish(x,{gal:x.gal,from:x.from},'Barrels topped')});return}
   if(w.type==='maint'){const e=eqById(w.eqId),man=e&&!isMachine(e);
     sheet(`Complete ${w.no}`,[...(man?[{name:'meter',label:`Hour meter on ${e.name} now`,type:'number',step:'any',placeholder:(e.meter||[]).length?`Last: ${fmt(e.meter[e.meter.length-1].value)}`:'',hint:'Leave blank if it has no meter.'}]:[]),...skipF,by,{...note,label:'Parts used and notes'},ph],'Mark done',x=>finish(x,{meter:x.meter},`${w.no} done · next cycle started`),
       e?`${esc(e.name)}${e.code?' · '+esc(e.code):''}`:'');return}
@@ -4690,9 +4852,9 @@ A.barrelDown=d=>{
    {name:'barrels',label:'Fill these barrels',type:'checks',options:emp.map(b=>[b.id,b.code,barrelGroupName(b)]),value:[],count:1,emptyText:'No clean empty barrels. Add barrels or finish a barrel cleaning work order first.'},
    {name:'per',label:'Gallons per barrel',type:'number',value:59},{name:'date',label:'Date',type:'date',value:today()},{name:'photos',label:'Photos',type:'photos'}],'Fill barrels',x=>{
     const v=V(x.from);if(!v)return'Pick the tank.';const l=L(v.lotId),per=x.per||59,used=x.barrels.map(V).filter(Boolean),n=used.length;
-    if(!n)return'Tick the barrels you are filling.';if(n*per>v.gal+0.5)return`${n} barrels × ${per} gal needs ${fmt(n*per)} gal; ${v.code} has ${fmt(v.gal,1)}.`;
+    if(!n)return'Tick the barrels you are filling.';const small=used.find(b=>b.cap<per);if(small)return`${small.code} only holds ${fmt(small.cap)} gal. Fill it on its own, or use fewer gallons per barrel.`;const de=dateErr(l,x.date);if(de)return de;if(n*per>v.gal+0.5)return`${n} barrels × ${per} gal needs ${fmt(n*per)} gal; ${v.code} has ${fmt(v.gal,1)}.`;
     used.forEach(b=>{b.lotId=l.id;b.gal=Math.min(per,b.cap);b.lastTopped=x.date;b.needsClean=false});
-    v.gal=+(v.gal-n*per).toFixed(1);if(v.gal<=0.5)emptyVessel(v,`Emptied into barrels ${barrelRange(used.map(b=>b.id))}`);
+    v.gal=+(v.gal-n*per).toFixed(2);if(v.gal<=0.5)drain(v,`Emptied into barrels ${barrelRange(used.map(b=>b.id))}`,'Barrel down',x.date);
     if(d.wo)finishWO(d.wo,'');if(x.photos.length)storePhotos(x.photos,'lot:'+l.id,`Barrel down into ${barrelRange(used.map(b=>b.id))}`).then(render);
     save();closeSheet();nav('cellar',null,'barrels');toast(`${n} barrels filled with ${l.code}`)},
    'Tick each barrel going on the rack. Barrels are grouped by oak and age; "Select all" fills a whole group.');
@@ -4705,9 +4867,9 @@ A.barrelUp=d=>{
    {name:'to',label:'Into tank',type:'select',options:db.vessels.filter(v=>!isBarrel(v)&&((!v.lotId&&!v.needsClean)||v.lotId===l.id)).map(v=>[v.id,`${v.code} · ${v.lotId?fmt(v.gal)+' gal of '+l.code:'empty'} · ${fmt(v.cap)} gal`]),add:['tank'],full:true},
    {name:'loss',label:'Gallons lost (lees)',type:'number',value:0},{name:'date',label:'Date',type:'date',value:today()}],'Rack to tank',x=>{
     const to=V(x.to);if(!to)return'Pick a clean empty tank, or one already holding this lot.';const sel=x.barrels.map(V).filter(Boolean);if(!sel.length)return'Tick the barrels you are emptying.';
-    const g=sel.reduce((a,b)=>a+b.gal,0),loss=x.loss||0;if(to.gal+g-loss>to.cap)return`${fmt(g-loss)} gal won't fit in ${to.code} (${fmt(to.cap-to.gal)} gal free).`;
-    to.lotId=l.id;to.gal=+(to.gal+g-loss).toFixed(1);to.needsClean=false;sel.forEach(b=>emptyVessel(b,''));
-    if(loss>0&&isWine(l))db.ops.push({id:uid('op'),date:x.date,kind:'loss',lotId:l.id,gal:loss,ref:`Barrels → ${to.code}`,note:'Racking loss'});
+    const g=sel.reduce((a,b)=>a+b.gal,0),loss=x.loss||0;if(loss<0||loss>g)return'Check the gallons lost.';const de=dateErr(l,x.date);if(de)return de;if(to.gal+g-loss>to.cap)return`${fmt(g-loss)} gal won't fit in ${to.code} (${fmt(to.cap-to.gal)} gal free).`;
+    to.lotId=l.id;to.gal=+(to.gal+g-loss).toFixed(2);to.needsClean=false;sel.forEach(b=>emptyVessel(b,''));
+    if(loss>0&&isWine(l))logOp({date:x.date,kind:'loss',lotId:l.id,gal:loss,ref:`Barrels → ${to.code}`,note:'Racking loss'});
     newWO({type:'clean',title:`Rinse and sulfur ${sel.length} barrels`,vesselIds:sel.map(b=>b.id),due:today(),dueTime:'',source:`Emptied when ${l.code} went to ${to.code}`});
     save();closeSheet();nav('vessel',to.id);toast(`${sel.length} of ${bs.length} barrels racked to ${to.code} · cleaning work order created`)},
    `${bs.length} barrels hold ${l.code}. Untick any you are leaving on the rack.`);
@@ -4767,18 +4929,20 @@ A.shipSO=d=>{
   if(!phys.length){s.status='shipped';s.shipDate=today();save();render();toast(`${s.no} marked complete`);return}
   sheet(`Ship ${s.no}`,[{name:'date',label:'Ship date',type:'date',value:today()},{name:'carrierId',label:'Carrier',type:'select',options:[...db.parties.filter(x=>x.type==='carrier').map(x=>[x.id,x.name]),['',`${p.name} picks up`]],add:['carrier']},
    {name:'truck',label:'Truck / trailer',placeholder:'Tanker 14 / trailer 22'},{name:'seal',label:'Seal number'}],'Ship and create BOL',x=>{
-    const sk=skus();
+    const sk=skus(),need={};
+    for(const l of phys){const lot=L(l.lotId);if(l.type.startsWith('bulk')&&lot){const de=dateErr(lot,x.date);if(de)return de}}
     for(const[i,l]of phys.entries()){
       if(l.type.startsWith('bulk')){const v=V(l.vesselId);if(!v||v.lotId!==l.lotId)return`${lineDesc(l)}: that lot is no longer in ${l.vesselId}. Edit the order to pick its tank.`;if(v.gal+0.5<l.qty)return`${v.code} has ${fmt(v.gal,1)} gal; the order needs ${fmt(l.qty)}.`}
-      if(l.type==='cased'){const k=sk.find(q=>q.sku===l.sku);if(!k||k.onHand<l.qty)return`Only ${k?k.onHand:0} ${k?k.unit:'cases'} of ${l.sku} on hand.`}
+      if(l.type==='cased'){const k=sk.find(q=>q.sku===l.sku);need[l.sku]=(need[l.sku]||0)+l.qty;if(k){for(const a of allocCases(l.sku,need[l.sku])){const de=a.b.date>x.date?`${l.sku} was packed on ${fDateY(a.b.date)}. Use that date or later.`:dateErr(L(a.b.lotId),x.date);if(de)return de}}if(!k||k.onHand<need[l.sku])return`Only ${k?k.onHand:0} ${k?k.unit:'cases'} of ${l.sku} on hand.`}
     }
-    const inbond=!!p.bondNo,bolNo='BOL-'+String(nextNo('bol')).padStart(4,'0'),items=[];
+    const inbond=!!p.bondNo,bolNo='BOL-'+String(nextNo('bol')).padStart(4,'0'),items=[],done={};
     phys.forEach(l=>{
-      if(l.type.startsWith('bulk')){const v=V(l.vesselId),lot=L(l.lotId);v.gal=+(v.gal-l.qty).toFixed(1);if(v.gal<=0.5)emptyVessel(v,`Emptied by ${bolNo}`)
-        if(isWine(lot))db.ops.push({id:uid('op'),date:x.date,kind:inbond?'inbond':'taxpaid',lotId:lot.id,gal:l.qty,ref:bolNo,note:inbond?'To '+p.bondNo:''});
+      if(l.type.startsWith('bulk')){const v=V(l.vesselId),lot=L(l.lotId);v.gal=+(v.gal-l.qty).toFixed(2);
+        if(isWine(lot))logOp({date:x.date,kind:inbond?'inbond':'taxpaid',lotId:lot.id,gal:l.qty,ref:bolNo,note:inbond?'To '+p.bondNo:''});if(v.gal<=0.5)drain(v,`Emptied by ${bolNo}`,bolNo,x.date);
         items.push({desc:lineDesc(l),lotId:lot.id,qty:l.qty,unit:'gal'})}
-      else{const k=sk.find(q=>q.sku===l.sku);db.ops.push({id:uid('op'),date:x.date,kind:inbond?'b_inbond':'b_taxpaid',lotId:k.lotId,gal:+(l.qty*k.galPer).toFixed(1),ref:bolNo,note:`${l.qty} ${k.unit}`});
-        items.push({desc:lineDesc(l),lotId:k.lotId,qty:l.qty,unit:k.unit})}
+      else{const k=sk.find(q=>q.sku===l.sku),al=allocCases(l.sku,l.qty,done[l.sku]||0);done[l.sku]=(done[l.sku]||0)+l.qty; // oldest first, so each lot's cases go on its own bond and class
+        al.forEach(({b,qty})=>{logOp({date:x.date,kind:inbond?'b_inbond':'b_taxpaid',lotId:b.lotId,btDate:b.date,gal:+(qty*k.galPer).toFixed(4),ref:bolNo,note:`${qty} ${k.unit}`});
+          items.push({desc:lineDesc(l),lotId:b.lotId,qty,unit:k.unit})})}
     });
     const b={id:uid('b'),no:bolNo,date:x.date,partyId:p.id,carrierId:x.carrierId,truck:x.truck,seal:x.seal,inbond,soId:s.id,items};
     db.bols.push(b);Object.assign(s,{status:'shipped',shipDate:x.date,bolId:b.id});
@@ -4807,7 +4971,10 @@ function partyFields(p,type){
 A.addParty=d=>{const t=d.type;sheet(`Add ${PTYPES_FN().find(x=>x[0]===t)[1].replace(/s$/,'').toLowerCase()}`,partyFields({},t),'Save',x=>{
   if(!x.name)return'Enter a name.';if(t==='client'&&x.bondType==='ap'&&!x.bondNo)return'Alternating proprietors need their bond number.';
   const p={id:uid('p'),type:t,...x};db.parties.push(p);save();closeSheet();nav('party',p.id);toast(`${x.name} added`)})};
-A.editParty=d=>{const p=P(d.id);sheet(`Edit ${p.name}`,partyFields(p,p.type),'Save',x=>{if(!x.name)return'Enter a name.';Object.assign(p,x);save();closeSheet();render();toast('Saved')})};
+A.editParty=d=>{const p=P(d.id);sheet(`Edit ${p.name}`,partyFields(p,p.type),'Save',x=>{if(!x.name)return'Enter a name.';
+  if(p.type==='client'&&x.bondType&&x.bondType!==(p.bondType||'our_bond')){const ls=db.lots.filter(l=>l.owner===p.id),sk=new Set(db.bottlings.filter(b=>ls.some(l=>l.id===b.lotId)).map(b=>b.sku));
+    if(ls.some(l=>isWine(l)&&lotGal(l.id)>0)||skus().some(k=>sk.has(k.sku)&&k.onHand>0))return`${p.name} has finished cider on hand under the old bond. Ship or transfer it in bond first, then change the bond setup.`;
+    db.ops.forEach(o=>{if(!o.bond&&ls.some(l=>l.id===o.lotId))o.bond=bondOf(L(o.lotId))})}Object.assign(p,x);save();closeSheet();render();toast('Saved')})};
 A.addBlock=d=>{sheet('Add orchard block',[{name:'name',label:'Block name',placeholder:'Block 9'},{name:'varietal',label:'Variety',placeholder:'Golden Russet'},{name:'color',label:'Color',type:'select',options:[['white','Golden'],['red','Amber'],['rose','Rosé']],value:'white'},{name:'acres',label:'Acres',type:'number'}],'Add block',x=>{
   if(!x.name||!x.varietal)return'Enter the block name and variety.';db.blocks.push({id:uid('bk'),growerId:d.id,...x});save();closeSheet();render();toast('Block added')})};
 A.billServices=d=>{
@@ -4849,8 +5016,10 @@ A.addVessel=()=>sheet('Add vessel',[{name:'code',label:'Code',placeholder:'T-15'
   db.vessels.push({id:code,code,cap:x.cap,kind:x.kind,location:x.location,lotId:null,gal:0,sensor:''});save();closeSheet();render();toast(`${code} added`)});
 A.quickAdd=d=>{const q=QUICK[d.type];sheet(q.title,q.fields({}),`Add ${q.noun}`,x=>{const r=q.create(x,{});if(typeof r==='string')return r;
   [...db.additives,...db.locations].forEach(o=>{if(o.addedBy===me().id&&o.review&&(o.name===r.id))o.review=false});save();closeSheet();render();toast(`${q.noun[0].toUpperCase()+q.noun.slice(1)} added`)})};
-A.editAdditive=d=>{const a=db.additives.find(x=>x.id===d.id);sheet(`Edit ${a.name}`,[{name:'name',label:'Additive',value:a.name,full:true},{name:'rate',label:'Usual rate',type:'number',step:'any',value:a.rate},{name:'unit',label:'Rate unit',type:'select',options:Object.entries(UNITS),value:a.unit}],'Save',x=>{
-  if(!x.name)return'Name the additive.';const old=a.name;Object.assign(a,{name:x.name,rate:x.rate||0,unit:x.unit,review:false});if(old!==x.name)db.protocols.forEach(r=>r.items.forEach(i=>{if(i.additive===old)i.additive=x.name}));save();closeSheet();render();toast('Additive saved')},'Renaming updates the addition rules that use it.')};
+A.editAdditive=d=>{const a=db.additives.find(x=>x.id===d.id);sheet(`Edit ${a.name}`,[{name:'name',label:'Additive',value:a.name,full:true},{name:'rate',label:'Usual rate',type:'number',step:'any',value:a.rate},{name:'unit',label:'Rate unit',type:'select',options:Object.entries(UNITS),value:a.unit},
+   {name:'cat',label:'Type',type:'select',options:CATS.map(c=>[c,c]),value:a.cat||'Other',full:true,hint:'This is what the tax check goes by. Fruit, juice and fruit flavors take a cider out of the hard cider class.'},{name:'alcPct',label:'Alcohol in the additive (%)',type:'number',step:'any',value:a.alcPct||''},
+   {name:'fruit',label:'If it is a flavor: it tastes of a fruit other than apple or pear',type:'check',value:a.fruit!==false,full:true}],'Save',x=>{
+  if(!x.name)return'Name the additive.';const old=a.name;Object.assign(a,{name:x.name,rate:x.rate||0,unit:x.unit,cat:x.cat,tax:x.cat===(a.cat||'Other')&&a.tax?a.tax:CAT_TAX[x.cat]||'none',alcPct:x.alcPct||0,fruit:x.fruit,review:false});if(old!==x.name)db.protocols.forEach(r=>r.items.forEach(i=>{if(i.additive===old)i.additive=x.name}));save();closeSheet();render();toast('Additive saved')},'Renaming updates the addition rules that use it.')};
 A.reviewOK=d=>{const all=[...db.parties,...db.blocks,...db.vessels,...db.machines,...db.locations,...db.additives,...db.pos,...db.users,...db.roles];const o=all.find(x=>String(x.id)===d.id&&x.review);if(o){o.review=false;save();render();toast('Marked reviewed')}};
 A.resetData=()=>{if(CLOUD)return;if(!resetArmed){resetArmed=true;render();setTimeout(()=>{resetArmed=false;if(view.page==='setup')render()},4000);return}resetArmed=false;db=seed();save();nav('today');toast('Sample data restored')};
 
@@ -4872,15 +5041,16 @@ A.blendDelLine=d=>{draft.lines.splice(+d.i,1);render()};
 A.cancelBlend=()=>{draft=null;nav('cellar')};
 A.saveBlend=()=>{const B=draft;if(!B||B.kind!=='blend')return;const r=blendCalc(B);if(r.err.length){toast(r.err[0]);render();return}
   const code=(B.code||'').trim().toUpperCase()||blendCode();if(db.lots.some(l=>l.code===code)){toast(`${code} is already a lot code. Pick another.`);return}
+  const de=r.lots.map(l=>dateErr(l,B.date||today())).find(Boolean);if(de){toast(de);return}
   const d=r.d,date=B.date||today(),lot={id:uid('l'),code,varietal:r.varietal,vintage:r.vintage,owner:r.owner,color:r.color,state:r.state,kind:r.kind,base:r.base,tons:r.tons,
-    abv:r.abv,pH:r.pH,TA:r.TA,brix0:r.brix0,co2:null,blocks:Object.keys(r.comp.block),parentId:null,parents:r.parents,comp:r.comp,blendedDate:date,
+    abv:r.abv,pH:r.pH,TA:r.TA,brix0:r.brix0,co2:r.co2,carb:r.carb,...(r.state==='wine'?{labs:[{date,abv:r.abv,co2:r.co2,carb:r.carb}]}:{}),blocks:Object.keys(r.comp.block),parentId:null,parents:r.parents,comp:r.comp,blendedDate:date,
     producedDate:r.state==='wine'?date:null,notes:B.note||''};
   db.lots.push(lot);
-  r.src.forEach(s=>{s.v.gal=+(s.v.gal-s.gal).toFixed(2);if(s.v.id!==d.id&&s.v.gal<=0.5)emptyVessel(s.v,`Blended into ${code}`)});
+  r.src.forEach(s=>{s.v.gal=+(s.v.gal-s.gal).toFixed(2);if(s.v.id!==d.id&&s.v.gal<=0.5)drain(s.v,`Blended into ${code}`,code,date)});
   d.lotId=lot.id;d.gal=+r.net.toFixed(2);d.needsClean=false;
   if(r.state!=='wine'&&r.brixNow!=null)db.readings.push({id:uid('rd'),lotId:lot.id,vesselId:d.id,date,brix:r.brixNow,temp:r.tempNow??null,note:`Blend of ${r.lots.map(l=>l.code).join(', ')}`,by:me().id});
-  if(r.state==='wine'){r.parents.forEach(p=>db.ops.push({id:uid('op'),date,kind:'blend',lotId:p.lotId,into:lot.id,gal:p.gal,ref:code,note:`Into ${code}`}));
-    if(r.loss>0)db.ops.push({id:uid('op'),date,kind:'loss',lotId:lot.id,gal:r.loss,ref:code,note:'Blending loss'})}
+  if(r.state==='wine'){r.parents.forEach(p=>logOp({date,kind:'blend',lotId:p.lotId,into:lot.id,gal:p.gal,ref:code,note:`Into ${code}`}));
+    if(r.loss>0)logOp({date,kind:'loss',lotId:lot.id,gal:r.loss,ref:code,note:'Blending loss'})}
   logEdit(lot,`Blended ${r.parents.map(p=>`${fmt(p.gal,1)} gal ${p.code}`).join(' + ')} into ${d.code}`);
   draft=null;save();nav('lot',lot.id);toast(`${code}: ${fmt(r.net,1)} gal in ${d.code}`)};
 
