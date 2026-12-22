@@ -153,9 +153,8 @@ begin
   end if;
 end $$;
 
--- Save the whole record with a version check. Returns the new version, or -1 if someone else saved first
--- (the app then merges their changes with yours and saves again). Used for the first save of a new
--- ciderhouse and by older copies of the app; current copies send only their changes with apply_patch.
+-- The first save of a new ciderhouse. Returns the new version, or -1 if someone else saved first. A record that has
+-- anything in it only changes through apply_patch, which keeps who changed what.
 create or replace function public.save_state(p_org uuid, p_data jsonb, p_version bigint)
 returns bigint language plpgsql security definer set search_path = public as $$
 declare v_new bigint; v_cur jsonb; v_ver bigint;
@@ -163,11 +162,8 @@ begin
   if not public.is_member(p_org) then raise exception 'Not a member of this ciderhouse'; end if;
   select data, version into v_cur, v_ver from public.app_state where org_id = p_org for update;
   if v_ver is distinct from p_version then return -1; end if;
-  if v_cur is not null and v_cur <> '{}'::jsonb
-     and ((v_cur->'roles') is distinct from (p_data->'roles') or (v_cur->'users') is distinct from (p_data->'users')
-          or (v_cur->'facility') is distinct from (p_data->'facility'))
-     and not public.can_manage_people(p_org, v_cur) then
-    raise exception 'B2B_PEOPLE: only owners and admins can change users, roles and what the facility makes';
+  if v_cur is not null and v_cur <> '{}'::jsonb then
+    raise exception 'B2B_OLD: this copy of Bin to Bottle is out of date. Reload the page and try again.';
   end if;
   update public.app_state
      set data = p_data, version = version + 1, updated_at = now(), updated_by = auth.uid()
@@ -197,13 +193,16 @@ begin
   if jsonb_typeof(p_patch->'base') = 'number' and (p_patch->>'base')::bigint is distinct from v then return -1; end if;
   d := coalesce(d, '{}'::jsonb);
 
-  if (exists (select 1 from jsonb_object_keys(coalesce(p_patch->'up', '{}'::jsonb)) x where x in ('users', 'roles'))
-      or exists (select 1 from jsonb_object_keys(coalesce(p_patch->'del', '{}'::jsonb)) x where x in ('users', 'roles'))
+  if (exists (select 1 from jsonb_object_keys(coalesce(p_patch->'up', '{}'::jsonb)) x where x in ('users', 'roles', 'facility'))
+      or exists (select 1 from jsonb_object_keys(coalesce(p_patch->'del', '{}'::jsonb)) x where x in ('users', 'roles', 'facility'))
       or exists (select 1 from jsonb_array_elements(coalesce(p_patch->'set', '[]'::jsonb)) e where e->0->>0 in ('users', 'roles', 'facility'))
       or exists (select 1 from jsonb_array_elements(coalesce(p_patch->'unset', '[]'::jsonb)) e where e->>0 in ('users', 'roles', 'facility')))
      and not public.can_manage_people(p_org, d) then
     raise exception 'B2B_PEOPLE: only owners and admins can change users, roles and what the facility makes';
   end if;
+
+  -- the hourly copy is of the record before this change, so a mistake is never its own backup
+  if d <> '{}'::jsonb then perform public.snapshot_state(p_org, v, d); end if;
 
   -- whole values at a path, one or two levels deep
   for s in select value from jsonb_array_elements(coalesce(p_patch->'set', '[]'::jsonb)) loop
@@ -219,8 +218,9 @@ begin
     d := d #- array(select jsonb_array_elements_text(s));
   end loop;
 
-  -- records added or changed
+  -- records added or changed (only in lists: settings, counters and the like are set by path)
   for k, val in select key, value from jsonb_each(coalesce(p_patch->'up', '{}'::jsonb)) loop
+    continue when jsonb_typeof(d->k) = 'object';
     arr := case when jsonb_typeof(d->k) = 'array' then d->k else '[]'::jsonb end;
     with e as (select x, o from jsonb_array_elements(arr) with ordinality t(x, o)),
          u as (select x, o from jsonb_array_elements(val) with ordinality t(x, o))
@@ -254,7 +254,6 @@ begin
   update public.app_state set data = d, version = v, updated_at = now(), updated_by = auth.uid() where org_id = p_org;
   insert into public.app_state_changes (org_id, version, patch, saved_by) values (p_org, v, p_patch, auth.uid());
   if v % 200 = 0 then delete from public.app_state_changes where org_id = p_org and saved_at < now() - interval '14 days'; end if;
-  perform public.snapshot_state(p_org, v, d);
   return v;
 end $$;
 
@@ -330,11 +329,6 @@ create policy "b2b members read photos" on storage.objects for select to authent
 drop policy if exists "b2b members add photos" on storage.objects;
 create policy "b2b members add photos" on storage.objects for insert to authenticated
   with check (bucket_id = 'photos' and (storage.foldername(name))[1] in
-         (select org_id::text from public.org_members where user_id = auth.uid()));
-
-drop policy if exists "b2b members delete photos" on storage.objects;
-create policy "b2b members delete photos" on storage.objects for delete to authenticated
-  using (bucket_id = 'photos' and (storage.foldername(name))[1] in
          (select org_id::text from public.org_members where user_id = auth.uid()));
 
 -- 5. Connected equipment ----------------------------------------------------
@@ -455,6 +449,13 @@ begin
   return exists (select 1 from jsonb_array_elements(coalesce(v_data->'roles', '[]'::jsonb)) r
                   where r->>'id' = v_roleid and r->'perms'->>'setup' = 'edit');
 end $$;
+
+-- Photos: the person who took one, or anyone who can change Setup, may delete it. (Here because it needs can_edit_setup.)
+drop policy if exists "b2b members delete photos" on storage.objects;
+create policy "b2b members delete photos" on storage.objects for delete to authenticated
+  using (bucket_id = 'photos' and (storage.foldername(name))[1] in
+         (select org_id::text from public.org_members where user_id = auth.uid())
+         and (owner_id = auth.uid()::text or public.can_edit_setup(((storage.foldername(name))[1])::uuid)));
 
 -- Make a one-time pairing code for a new agent, or for a replacement box for an existing one. The code is
 -- shown once in the app and typed on the agent; only its hash is kept, and it expires after an hour.

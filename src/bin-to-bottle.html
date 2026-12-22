@@ -572,7 +572,6 @@ const dt=s=>new Date(s.length===10?s+'T12:00':s);
 const fDate=s=>s?dt(s).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'—';
 const fDateY=s=>s?dt(s).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'—';
 const fTime=s=>s?new Date(s).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}):'—';
-const GAL_PER_CASE=12*0.75*0.264172; // 12 x 750 ml in wine gallons
 const FORMATS={can12:{name:'24 × 12 oz cans',unit:'cases',gal:2.25,sfx:'12C'},can16:{name:'24 × 16 oz cans',unit:'cases',gal:3,sfx:'16C'},btl750:{name:'12 × 750 ml bottles',unit:'cases',gal:+(12*.75*.264172).toFixed(4),sfx:'750'},
   btl500:{name:'12 × 500 ml bottles',unit:'cases',gal:+(12*.5*.264172).toFixed(4),sfx:'500'},btl375:{name:'12 × 375 ml bottles',unit:'cases',gal:+(12*.375*.264172).toFixed(4),sfx:'375'},sp750:{name:'6 × 750 ml bottles',unit:'cases',gal:+(6*.75*.264172).toFixed(4),sfx:'6PK'},keg_half:{name:'1/2 bbl keg',unit:'kegs',gal:15.5,sfx:'HK'},keg_sixth:{name:'1/6 bbl keg',unit:'kegs',gal:5.17,sfx:'SK'}};
 const fmtOf=b=>FORMATS[b?.format]||FORMATS.btl750;
@@ -1005,6 +1004,10 @@ function allocCases(sku,q,skip=0){const k=skus().find(x=>x.sku===sku);if(!k)retu
   bs.forEach((b,i)=>{let left=b.cases;const g=i<bs.length-1?Math.min(left,Math.max(0,gone)):Math.max(0,gone);gone-=g;left-=g;const t=Math.min(q,left);if(t>0){out.push({b,qty:t});q-=t}});return out}
 
 /* ---------- UI atoms ---------- */
+// long lists draw the newest 100 and offer the rest, so a page doesn't slow down every season
+const shown={};
+const capped=(key,list,draw)=>draw(list.slice(0,shown[key]||100));
+const moreBtn=(key,list)=>list.length>(shown[key]||100)?`<button class="btn" data-act="showMore" data-k="${key}">Show ${fmt(Math.min(200,list.length-(shown[key]||100)))} more of ${fmt(list.length)}</button>`:'';
 const chip=(t,tone='')=>`<span class="chip ${tone}">${esc(t)}</span>`;
 const STATE_TONE={juice:'',must:'',fermenting:'warn',wine:'ok',bottled:'accent'};
 const stateChip=(s,l)=>chip(s==='fermenting'?'Fermenting':s==='wine'?(l?KINDS[lotKind(l)].name:'Finished'):s==='must'?'Must':s==='juice'?'Juice':s,STATE_TONE[s]||'');
@@ -1160,6 +1163,7 @@ const checkedVals=n=>Array.from(document.querySelectorAll(`input[name="f_${n}"]:
 function ckCount(n,options,sel){const chosen=sel?options.filter(o=>sel.has(String(o[0]))):null;const vals=chosen||Array.from(document.querySelectorAll(`input[name="f_${n}"]:checked`)).map(e=>({w:+e.dataset.w||0}));const k=vals.length,w=chosen?chosen.reduce((a,o)=>a+(o[3]||0),0):vals.reduce((a,x)=>a+x.w,0);return w?`${k} · ${fmt(w)} lb`:String(k)}
 
 /* ---------- add new items from inside a form ---------- */
+const PW_FIELD={name:'pw',label:'Temporary password',type:'text',hint:'At least 8 characters. Give it to them; they can sign in right away. If they already have a Bin to Bottle account, leave it blank.'};
 const reviewMark=o=>{o.review=true;o.addedBy=me().id;o.addedAt=new Date().toISOString();return o};
 const growerOpts=()=>db.parties.filter(x=>x.type==='grower').map(x=>[x.id,x.name]);
 const blockLabel=b=>`${P(b.growerId).name} · ${b.name} · ${b.varietal}`;
@@ -1193,9 +1197,10 @@ const QUICK={
       const o=reviewMark({id:uid('po'),no:'PO-'+nextNo('po'),date:today(),partyId:b.growerId,status:'open',notes:'Created on the pad. Check terms.',lines:[{desc:`${b.varietal}, ${b.name}, ${today().slice(0,4)}`,blockId:b.id,qty:x.tons,unit:'tons',price:x.price||0}]});
       db.pos.push(o);return{id:o.id,label:`${o.no} · ${P(b.growerId).name}`}}},
   user:{noun:'user',title:'Add user',area:'users',strict:true,
-    fields:()=>[{name:'name',label:'Name',full:true},{name:'email',label:'Email',type:'email'},{name:'roleId',label:'Role',type:'select',options:db.roles.map(r=>[r.id,r.name]),value:'cellar',add:['role']},{name:'crew',label:'Crew'}],
+    remote:x=>cloudFn('members',{action:'add',org_id:cloud.org,email:x.email,password:x.pw||'',role:can('users','edit',{roleId:x.roleId})?'admin':'member'}),
+    fields:()=>[...(CLOUD?[PW_FIELD]:[]),{name:'name',label:'Name',full:true},{name:'email',label:'Email',type:'email'},{name:'roleId',label:'Role',type:'select',options:db.roles.map(r=>[r.id,r.name]),value:'cellar',add:['role']},{name:'crew',label:'Crew'}],
     create:x=>{if(!x.name||!x.email)return'Enter a name and email.';if(db.users.some(u=>u.email.toLowerCase()===x.email.toLowerCase()))return`${x.email} already has an account.`;
-      const o=reviewMark({id:uid('u'),...x,phone:'',active:true});db.users.push(o);return{id:o.id,label:`${o.name} · ${roleOf(o).name}`}}},
+      const {pw,...rest}=x,o=reviewMark({id:uid('u'),...rest,phone:'',active:true});db.users.push(o);return{id:o.id,label:`${o.name} · ${roleOf(o).name}`}}},
   role:{noun:'role',title:'Add role',area:'users',strict:true,fields:()=>[{name:'name',label:'Role name',full:true},{name:'copy',label:'Start from',type:'select',options:db.roles.map(r=>[r.id,r.name]),value:'cellar'}],
     create:x=>{if(!x.name)return'Name the role.';const src=db.roles.find(r=>r.id===x.copy);const o=reviewMark({id:uid('role'),name:x.name,desc:'',perms:{...src.perms}});db.roles.push(o);return{id:o.id,label:o.name}}},
   additive:{noun:'additive',title:'Add additive',area:'work',fields:()=>[{name:'name',label:'Additive',full:true,placeholder:'Tomato juice, raspberry purée, gypsum…'},{name:'cat',label:'Type',type:'select',options:CATS.map(c=>[c,c]),value:'Other',full:true,hint:'Fruit, juice, honey, sugar and flavors with alcohol can change the tax class. The type tells the tax check how to treat it.'},{name:'alcPct',label:'Alcohol in the additive (%)',type:'number',step:'any',hint:'Only for flavors or extracts that contain alcohol.'},{name:'rate',label:'Usual rate',type:'number',step:'any'},{name:'unit',label:'Rate unit',type:'select',options:Object.entries(UNITS),value:'g_hl'}],
@@ -1210,7 +1215,9 @@ const canQuick=t=>{const q=QUICK[t];return q&&(!q.area||can(q.area,'edit')||(!q.
 function addOpts(types){const t=(types||[]).filter(canQuick);if(!t.length)return'';return `<option value="" disabled>──────────</option>${t.map(x=>`<option value="__new__:${x}">${QUICK[x].optLabel||`+ Add ${QUICK[x].noun}…`}</option>`).join('')}`}
 function openQuick(type,ctx,done,cancel){
   const q=QUICK[type];quickStack.push({cancel});
-  sheet(q.title,q.fields(ctx||{}),q.submit||`Add ${q.noun}`,x=>{const r=q.create(x,ctx||{});if(typeof r==='string')return r;save();quickStack.pop();done(r);if(!q.silent)toast(`${q.noun[0].toUpperCase()+q.noun.slice(1)} added${!q.area||can(q.area,'edit')?'':' · flagged for review in Setup'}`)},
+  sheet(q.title,q.fields(ctx||{}),q.submit||`Add ${q.noun}`,x=>{const fin=()=>{const r=q.create(x,ctx||{});if(typeof r==='string')return r;save();quickStack.pop();done(r);if(!q.silent)toast(`${q.noun[0].toUpperCase()+q.noun.slice(1)} added${!q.area||can(q.area,'edit')?'':' · flagged for review in Setup'}`)};
+      if(!(CLOUD&&q.remote))return fin();if(!x.name||!x.email)return'Enter a name and email.';if(db.users.some(u=>(u.email||'').toLowerCase()===x.email.toLowerCase()))return`${x.email} already has an account.`;
+      busy('Creating their sign-in…');q.remote(x).then(()=>{busy();const m=fin();if(m)toast(m)}).catch(e=>{busy();toast(e.message)});return'KEEP'},
     q.intro||`Saved right away and selected in the form you came from.${can(q.area,'edit')?'':' An admin will see it in Setup to double-check.'}`);
 }
 function sheetQuick(el){
@@ -1272,15 +1279,15 @@ const av=(u,sm)=>u?`<span class="av${sm?' sm':''}" style="background:${avColor(u
 const userName=id=>U(id)?.name||'';
 const assignable=()=>db.users.filter(u=>u.active&&can('work','own',u));
 const PAGE_AREA={import:'setup',stock:'stock',stockitem:'stock',equipment:'equip',eq:'equip',blend:'cellar',compare:'contacts',labels:'intake',plan:'plan',work:'work',intake:'intake',wt:'intake',runs:'runs',run:'runs',cellar:'cellar',vessel:'cellar',lot:'cellar',packaging:'packaging',orders:'orders',so:'orders',po:'orders',bol:'orders',soedit:'orders',poedit:'orders',contacts:'contacts',party:'contacts',ttb:'ttb',setup:'setup',users:'users'};
-const ACT_AREA={receive:'intake',addBin:'intake',newRun:'runs',startRun:'runs',finishRun:'runs',logFraction:'runs',removeBin:'runs',runMeasure:'runs',
-  logReading:'readings',saveRound:'readings',newBlend:'cellar',saveBlend:'cellar',transfer:'cellar',complete:'cellar',sensor:'setup',labResults:'readings',barrelDown:'cellar',barrelUp:'cellar',addBarrels:'setup',topLot:'cellar',addVessel:'setup',
+const ACT_AREA={receive:'intake',addBin:'intake',newRun:'runs',startRun:'runs',runLinks:'runs',finishRun:'runs',logFraction:'runs',removeBin:'runs',runMeasure:'runs',
+  logReading:'readings',saveRound:'readings',newBlend:'cellar',saveBlend:'cellar',transfer:'cellar',complete:'cellar',labResults:'readings',barrelDown:'cellar',barrelUp:'cellar',addBarrels:'setup',topLot:'cellar',addVessel:'setup',
   importRun:'setup',importUndo:'setup',
   receiveStock:'stock',stockByHand:'stock',useStock:'stock',stockFromTank:'stock',stockHold:'stock',adjustStock:'stock',
   startPack:'packaging',packDown:'packaging',packDownR:'packaging',packUp:'packaging',packCount:'packaging',packFinish:'packaging',packCancel:'packaging',
-  addEquipment:'equip',editEquipment:'equip',addPlan:'equip',editPlan:'equip',pmNow:'equip',editChecklist:'setup',
+  addEquipment:'equip',logMeter:'equip',editEquipment:'equip',addPlan:'equip',editPlan:'equip',pmNow:'equip',editChecklist:'setup',
   editJob:'plan',delJob:'plan',doJob:'plan',editRun:'runs',editBin:'intake',cancelRun:'runs',reopenRun:'runs',editFraction:'runs',delFraction:'runs',editAddition:'readings',delAddition:'readings',editWO:'work',printQueue:'intake',clearQueue:'intake',backupJson:'users',memberPw:'users',editPlanning:'setup',newWO:'work',delWO:'work',makeWO:'work',editRule:'work',assignWO:'work',
   bottle:'packaging',bottleAny:'packaging',newSO:'orders',editSO:'orders',saveSO:'orders',shipSO:'orders',addLine:'orders',delLine:'orders',newPO:'orders',editPO:'orders',savePO:'orders',addPOLine:'orders',poStatus:'orders',billServices:'orders',
-  addParty:'contacts',editParty:'contacts',addBlock:'contacts',addMachine:'setup',editMachine:'setup',pickBins:'runs',importPO:'orders',labelsPdf:'intake',rateQ:'readings',editFacility:'users',editPressing:'users',juiceIn:'intake',delJuice:'intake',bondIn:'cellar',adjustTank:'cellar',adjustCases:'packaging',openingCases:'packaging',fixOp:'ttb',fileTTB:'ttb',unfileTTB:'ttb',startProc:'cellar',finishProc:'cellar',cancelProc:'cellar',newBatch:'runs',newStill:'runs',addAddition:'readings',quickAdd:'setup',editAdditive:'setup',reviewOK:'setup',resetData:'users',addUser:'users',editUser:'users',addRole:'users',routing:'users'};
+  addParty:'contacts',editParty:'contacts',addBlock:'contacts',pickBins:'runs',importPO:'orders',labelsPdf:'intake',rateQ:'readings',editFacility:'users',editPressing:'users',juiceIn:'intake',delJuice:'intake',bondIn:'cellar',adjustTank:'cellar',adjustCases:'packaging',openingCases:'packaging',fixOp:'ttb',fileTTB:'ttb',unfileTTB:'ttb',startProc:'cellar',finishProc:'cellar',cancelProc:'cellar',newBatch:'runs',newStill:'runs',addAddition:'readings',quickAdd:'setup',editAdditive:'setup',reviewOK:'setup',resetData:'users',addUser:'users',editUser:'users',addRole:'users',routing:'users'};
 function allowed(act,ds={}){
   if(act==='doneWO'){const w=db.workOrders.find(x=>x.id===ds.id);if(can('work','edit'))return true;if(!can('work','own')||!w)return false;return !w.assigneeId||w.assigneeId===me().id}
   if(act==='copySO')return can('orders','view');
@@ -1456,7 +1463,7 @@ function queueBanner(){const n=(db.labelQueue||[]).length;if(!n)return'';const i
 /* ---------- cloud: Supabase sign-in, shared data, photos ---------- */
 const A_LATE=[];
 const CLOUD=(window.B2B_CONFIG&&window.B2B_CONFIG.supabaseUrl&&window.B2B_CONFIG.supabaseAnonKey)?window.B2B_CONFIG:null;
-let sb=null;const cloud={org:null,orgName:'',email:'',uid:null,meId:null,version:0,base:null,dirty:false,saving:false,timer:null,retry:null,state:'synced',chan:null,pendingDown:false,stale:false,noCache:false,sent:[],sentKey:''};
+let sb=null;const cloud={org:null,orgName:'',email:'',uid:null,meId:null,version:0,base:null,dirty:false,saving:false,timer:null,retry:null,state:'synced',chan:null,pendingDown:false,stale:false,noCache:false,big:false,problem:'',sent:[],sentKey:''};
 const SUPABASE_JS='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.93.3/dist/umd/supabase.min.js';
 function loadScript(src){return new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=src;sc.onload=res;sc.onerror=()=>rej(new Error('Could not load '+src));document.head.appendChild(sc)})}
 const blobB64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(b)});
@@ -1473,6 +1480,11 @@ const _fs=new WeakMap();
 const fixedStr=x=>{if(x===null||typeof x!=='object')return JSON.stringify(x);let s=_fs.get(x);if(s===undefined){s=JSON.stringify(x);_fs.set(x,s)}return s};
 // b comes from cloud.base (never changes); x can be anything
 const same=(b,x)=>{if(b===x)return true;if(b===undefined||x===undefined)return false;const s1=fixedStr(b),s2=JSON.stringify(x);return s1===s2||(!!s1&&!!s2&&s1.length===s2.length&&stable(b)===stable(x))};
+// Everything that arrives from the server passes through here. "<" in front of a letter would start a tag, so it is
+// swapped for a look-alike, and codes lose quotes, which they never need.
+const CODE_KEY=/^(id|no|code|tag|sku|unit|type|kind|status|state|format|color|key|date|time|vintage|year)$|Ids?$/;
+function scrub(o,k=''){if(typeof o==='string'){if(/<[a-z\/!?]/i.test(o))o=o.replace(/<(?=[a-z\/!?])/gi,'‹');return CODE_KEY.test(k)&&/["'<>]/.test(o)?o.replace(/["'<>]/g,''):o}
+  if(o&&typeof o==='object'){if(Array.isArray(o)){for(let i=0;i<o.length;i++){const x=o[i];if(typeof x==='object'||typeof x==='string')o[i]=scrub(x,k)}}else for(const f in o){const x=o[f];if(typeof x==='string'||(x&&typeof x==='object'))o[f]=scrub(x,f)}}return o}
 const isRecs=a=>Array.isArray(a)&&a.every(x=>x&&typeof x==='object'&&x.id!=null);
 /* Two people changed the same record. For most records the copy being saved wins. Tanks, runs, lots and work orders
    are merged field by field: a field only one side changed keeps that change, lists keep what each side added or
@@ -1509,7 +1521,10 @@ function adopt(old,now){
       return y})}
   return now}
 // Merges that need a person to look: a task for the crew, so it can't be missed.
-function raiseClashes(){const c=clashes;clashes=[];
+function raiseClashes(){const c=clashes,re=renamed.filter(x=>x.k!=='workOrders');clashes=[];renamed=[];
+  if(re.length){cloud.dirty=true;const tags=re.filter(x=>['weighTags','bins','stock'].includes(x.k)),txt=l=>l.slice(0,30).map(x=>`${x.old} is now ${x.no}`).join(', ')+(l.length>30?` and ${l.length-30} more`:'');
+    if(tags.length)newWO({type:'other',title:`Print ${tags.length} tag${tags.length>1?'s':''} again`,due:today(),dueTime:'',notes:`Someone else used the same numbers at the same time: ${txt(tags)}. Replace the tags you printed.`,source:'The same numbers were used on two devices',key:`tags:${cloud.version}:${tags[0].no}`});
+    toast(`${txt(re.slice(0,2))}${re.length>2?` and ${re.length-2} more`:''}. Someone else had used the number.`)}
   c.forEach(({id,why})=>{const v=V(id);if(!v)return;const l=L(v.lotId),what=why==='neg'?`${v.code} shows ${fmt(v.gal,1)} gal because two people moved from it at about the same time. Measure the tanks, then transfer the extra gallons back to ${v.code}.`
       :why==='lots'?`Two people used ${v.code} for different lots at about the same time. It now shows ${fmt(v.gal,1)} gal of ${l?l.code:'one lot'}. Check what is really in it.`
       :`${v.code} shows ${fmt(v.gal,1)} gal but holds ${fmt(v.cap)}, because two people filled it at about the same time. Measure it and check both moves.`;
@@ -1564,21 +1579,40 @@ function applyPatch(d,p){d={...d};
   Object.entries(p.del||{}).forEach(([k,ids])=>{if(Array.isArray(d[k])){const s=new Set(ids.map(String));d[k]=d[k].filter(x=>!s.has(String(x.id)))}});
   if(p.max&&Object.keys(p.max).length){d.next={...(d.next||{})};for(const k in p.max)d.next[k]=Math.max(+d.next[k]||0,+p.max[k]||0)}
   return d}
-function setSync(st){cloud.state=st;const el=$('#syncState');if(el){el.className='sync '+st;el.textContent=st==='saving'?'Saving…':st==='offline'?(cloud.noCache?'Offline · not saved on this device. Keep the app open until it syncs':'Offline · saved on this device, will sync'):'All changes saved'}}
+function setSync(st){cloud.state=st;const el=$('#syncState');if(el){el.className='sync '+(st==='problem'?'offline':st);el.textContent=st==='saving'?'Saving…':st==='problem'?`Not saved: ${cloud.problem}`:st==='offline'?(cloud.noCache?'Offline · not saved on this device. Keep the app open until it syncs':'Offline · saved on this device, will sync'):'All changes saved'}}
 function cloudFootRender(){const f=$('#cloudFoot');if(!f)return;['demoTag','demoNote'].forEach(id=>{const e=$('#'+id);if(e)e.hidden=true});f.hidden=false;
   if(!f.dataset.ready){f.dataset.ready=1;f.innerHTML=`<span class="org" id="orgName"></span><span class="sync" id="syncState"></span><button class="btn sm ghost" data-act="signOut" style="justify-self:start">Sign out</button>`}
   $('#orgName').textContent=cloud.orgName;setSync(cloud.state);
   if(cloud.pendingDown&&!editingNow()){cloud.pendingDown=false;syncDown()}}
 const cacheKey=()=>STORE+'-cloud-'+cloud.org;
 // this device's copy, so the app opens offline and only fetches what changed since last time
-// (if it doesn't fit, the older copy goes too: its edits may have been saved already and must not be sent again)
-function writeCache(now){clearTimeout(writeCache.t);writeCache.t=null;const w=()=>{writeCache.t=null;if(!cloud.org)return;try{localStorage.setItem(cacheKey(),JSON.stringify({db,base:cloud.base,version:cloud.version,dirty:cloud.dirty,orgName:cloud.orgName,meId:cloud.meId}));cloud.noCache=false}catch(e){cloud.noCache=true;try{localStorage.removeItem(cacheKey())}catch(e){}}};if(now)w();else writeCache.t=setTimeout(w,400)}
+// Small records go in localStorage; past CACHE_MAX characters, or if they don't fit, in IndexedDB, which has room for
+// many seasons. If neither works the older copy goes too: its edits may have been saved already and must not be sent again.
+const CACHE_MAX=4e6,TAB=uid('tab');
+const lsSet=(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){return false}},lsDel=k=>{try{localStorage.removeItem(k)}catch(e){}},lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const dirtyKey=()=>STORE+'-unsent-'+cloud.org,cached=ok=>{if(cloud.noCache===!ok)return;cloud.noCache=!ok;setSync(cloud.state)};
+function writeCache(now){clearTimeout(writeCache.t);writeCache.t=null;
+  const w=()=>{writeCache.t=null;if(!cloud.org||!db)return writeCache.p;const k=cacheKey(),other=lsGet(dirtyKey());
+    if(!cloud.dirty&&other&&other!==TAB)return writeCache.p; // another tab left edits here that aren't saved yet: keep them
+    if(cloud.dirty)lsSet(dirtyKey(),TAB);
+    const txt=JSON.stringify({db,base:cloud.base,version:cloud.version,dirty:cloud.dirty,orgName:cloud.orgName,meId:cloud.meId,uid:cloud.uid,email:cloud.email});lsSet(STORE+'-org',cloud.org);
+    if(txt.length<CACHE_MAX&&lsSet(k,txt)){if(cloud.big){cloud.big=false;CACHE.del(k).catch(()=>{})}if(!cloud.dirty)lsDel(dirtyKey());cached(true);return writeCache.p=Promise.resolve()}
+    lsDel(k);cloud.big=true;const clean=!cloud.dirty;
+    return writeCache.p=CACHE.put(k,txt).then(()=>{if(clean&&!cloud.dirty)lsDel(dirtyKey());cached(true)},()=>{cached(false);return CACHE.del(k).catch(()=>{})})};
+  if(now)return w();writeCache.t=setTimeout(w,400);return writeCache.p}
+writeCache.p=Promise.resolve();
+async function readCache(k){k=k||cacheKey();let t=lsGet(k);if(!t){try{t=await CACHE.get(k);cloud.big=!!t}catch(e){}}try{const c=JSON.parse(t||'null');if(c)scrub(c);return c}catch(e){return null}}
+// when leaving the page: only what isn't on the device yet
+const flushCache=()=>{if(writeCache.t||cloud.dirty)writeCache(true)};
+// Open this device's copy when there is no signal. False when there is none.
+async function openOffline(){const key=Object.keys(localStorage).find(k=>k.startsWith(STORE+'-cloud-')),org=key?key.slice((STORE+'-cloud-').length):lsGet(STORE+'-org');if(!org)return false;
+  const c=await readCache(STORE+'-cloud-'+org);if(!c||!c.db)return false;cloud.org=org;Object.assign(cloud,{sent:loadSent(c.version),base:c.base,version:c.version,dirty:c.dirty,orgName:c.orgName||'',meId:c.meId,uid:c.uid||cloud.uid,email:c.email||cloud.email});db=c.db;migrate();
+  if(me()?.active===false)return false;if(c.dirty)lsSet(dirtyKey(),TAB);finishBoot('offline');return true}
 // Ids of the saves sent from this version whose answer hasn't arrived. If one of them turns up in the change feed it
 // did land, and its edits are not counted a second time. Kept across a reload; no use once the version has moved on.
 const sentStore=()=>STORE+'-sent-'+cloud.org;
 function markSent(id){if(!cloud.sent.includes(id))cloud.sent.push(id);try{localStorage.setItem(sentStore(),JSON.stringify({v:cloud.version,ids:cloud.sent}))}catch(e){}}
 function loadSent(v){try{const s=JSON.parse(localStorage.getItem(sentStore())||'null');return s&&s.v===v?s.ids:[]}catch(e){return[]}}
-const readCache=k=>{try{return JSON.parse(localStorage.getItem(k||cacheKey())||'null')}catch(e){return null}};
 const formOpen=()=>!$('#sheet').hidden||(typeof scanS!=='undefined'&&!!scanS);
 const editingNow=()=>['soedit','poedit','blend','import'].includes(view.page)||(view.page==='cellar'&&view.tab==='round'&&typeof roundS!=='undefined'&&!!roundS&&Object.keys(roundS.vals).length>0);
 function queuePush(ms){cloud.dirty=true;setSync('saving');clearTimeout(cloud.timer);cloud.timer=setTimeout(pushNow,ms||700)}
@@ -1589,31 +1623,45 @@ function freshen(){if(cloud.stale&&!formOpen()&&db)render()}
 async function fetchServer(target){
   const {data,error}=await sb.from('app_state_changes').select('version,patch').eq('org_id',cloud.org).gt('version',cloud.version).order('version').limit(1000);
   const ours=rows=>rows.filter(r=>r.patch&&cloud.sent.includes(r.patch.id)).map(r=>r.patch);
-  if(!error&&data&&data.length<1000){let b=cloud.base,v=cloud.version,ok=true;
+  if(!error&&data&&data.length<1000){let b=cloud.base,v=cloud.version,ok=true;scrub(data);
     for(const row of data){if(row.version!==v+1){ok=false;break}b=applyPatch(b,row.patch);v=row.version}
     if(ok&&v>=target)return{base:b,version:v,mine:ours(data)}}
   const {data:row,error:e2}=await sb.from('app_state').select('data,version').eq('org_id',cloud.org).single();if(e2)throw e2;
   let mine=[];if(cloud.sent.length){const {data:m,error:e3}=await sb.from('app_state_changes').select('version,patch').eq('org_id',cloud.org).in('patch->>id',cloud.sent.slice(-100)).lte('version',row.version).order('version');if(e3)throw e3;mine=ours(m)}
-  return{base:row.data,version:row.version,mine};
+  return{base:scrub(row.data),version:row.version,mine:scrub(mine)};
 }
 // Bring in everyone else's changes on top of the copy both sides started from, plus any save of ours that landed.
-function mergeIn(base,local,srv){clashes=[];return merge3((srv.mine||[]).reduce((b,p)=>applyPatch(b,p),base),local,srv.base)}
+function mergeIn(base,local,srv){clashes=[];const from=(srv.mine||[]).reduce((b,p)=>applyPatch(b,p),base),out=merge3(from,local,srv.base);renumber(from,out,srv.base);return out}
+// Two devices can hand out the same number before they hear of each other. The one saved first keeps it; ours, which
+// nobody else has seen, gets the next free one. Printed tags have to be printed again, so those are pointed out.
+const NUMBERED={weighTags:['no',{'WT-':'wt'}],bins:['tag',{'B-':'bin'}],runs:['no',{'PR-':'pr','ST-':'pr','DS-':'ds'}],bottlings:['no',{'BT-':'bt'}],bols:['no',{'BOL-':'bol'}],sos:['no',{'SO-':'so'}],pos:['no',{'PO-':'po'}],packRuns:['no',{'PK-':'pk'}],juiceIn:['no',{'JR-':'ji'}],cellarRuns:['no',{}],workOrders:['no',{'WO-':'wo'}],stock:['tag',{'S-':'stock'}]};
+let renamed=[];
+function renumber(from,out,theirs){renamed=[];for(const [k,[f,next]] of Object.entries(NUMBERED)){const a=out[k];if(!Array.isArray(a)||!a.length)continue;const was=new Set((from[k]||[]).map(x=>x.id)),srv=new Map((theirs[k]||[]).map(x=>[String(x[f]).toUpperCase(),x.id])),ids=new Set((theirs[k]||[]).map(x=>x.id));
+    a.forEach(x=>{const old=String(x[f]||''),o=srv.get(old.toUpperCase());if(was.has(x.id)||ids.has(x.id)||!o||o===x.id)return;const m=old.match(/^(.*?)(\d+)$/);if(!m)return;
+      const n=a.reduce((n,y)=>{const q=String(y[f]||'').match(/^(.*?)(\d+)$/);return q&&q[1]===m[1]?Math.max(n,+q[2]):n},0)+1,no=m[1]+String(n).padStart(m[2].length,'0'),c=next[m[1]]||(k==='cellarRuns'?'cr_'+x.kind:null);
+      x[f]=no;if(c){out.next=out.next||{};out.next[c]=Math.max(+out.next[c]||0,n+1)}renamed.push({k,old,no});
+      (out.ops||[]).forEach(q=>{if(q.ref===old&&!(from.ops||[]).some(z=>z.id===q.id)&&!(theirs.ops||[]).some(z=>z.id===q.id))q.ref=no});
+      (out.additions||[]).forEach(q=>{if(q.ref===old&&!(from.additions||[]).some(z=>z.id===q.id)&&!(theirs.additions||[]).some(z=>z.id===q.id))q.ref=no})})}}
 async function catchUp(target){
   const v0=cloud.version,r=await fetchServer(target);
   if(cloud.version!==v0||r.version<=v0)return false;
   db=adopt(db,mergeIn(cloud.base,db,r));cloud.base=clone(r.base);cloud.version=r.version;cloud.sent=[];GEN++;migrate();raiseClashes();return true;
 }
+// a scanner can slip in a NUL, which the database can't store
+function noNul(o){for(const k in o){const x=o[k];if(typeof x==='string'){if(x.includes('\0'))o[k]=x.replace(/\0/g,'')}else if(x&&typeof x==='object')noNul(x)}}
+const netErr=e=>navigator.onLine===false||/fetch|network|load failed|timed? ?out|timeout|connection|gateway|unavailable|catch up/i.test(String(e&&e.message||e))||+(e&&e.status)>=500;
 async function pushNow(){
   if(!cloud.org)return;if(cloud.saving||cloud.pulling){cloud.again=true;return}
   clearTimeout(cloud.timer);clearTimeout(cloud.retry);
-  const snap=clone(db),p=makePatch(cloud.base,snap);
+  let snap=clone(db),p=makePatch(cloud.base,snap);
+  if(p&&/\\u0000/.test(JSON.stringify(p))){noNul(db);snap=clone(db);p=makePatch(cloud.base,snap)}
   if(!p){cloud.dirty=false;writeCache(true);setSync('synced');return}
   if(navigator.onLine===false){setSync('offline');cloud.retry=setTimeout(pushNow,10000);return}
   // The server refuses (-1) a save made from an older version than it has; we merge first and send again. The id
   // tells us afterwards whether a save whose answer got lost had landed.
   const key=JSON.stringify(p);p.id=key===cloud.sentKey&&cloud.sent.length?cloud.sent[cloud.sent.length-1]:uid('sv');cloud.sentKey=key;p.base=cloud.version;
-  if(writeCache.t)writeCache(true);markSent(p.id);
-  cloud.saving=true;setSync('saving');
+  markSent(p.id);cloud.saving=true;setSync('saving');
+  if(writeCache.t)writeCache(true);await writeCache.p; // the device copy has these edits before they leave
   try{const {data:v,error}=await sb.rpc('apply_patch',{p_org:cloud.org,p_patch:p});if(error)throw error;
     let merged=false;
     if(v===cloud.version+1){cloud.base=applyPatch(cloud.base,p);cloud.version=v;cloud.sent=[]}
@@ -1627,7 +1675,8 @@ async function pushNow(){
     if(/B2B_PEOPLE/.test(String(e&&e.message||''))){ // only owners and admins can change people: undo those edits and save the rest
       ['users','roles','facility'].forEach(k=>{if(cloud.base&&cloud.base[k]!==undefined)db[k]=clone(cloud.base[k])});
       toast('Only owners and admins can change users, roles and what you make. Those edits were undone; the rest is saving.');render();queuePush();return}
-    setSync('offline');cloud.retry=setTimeout(pushNow,10000)}
+    cloud.problem=/JWT|not signed in|invalid.*token|session/i.test(String(e&&e.message||''))?'Sign out and in again to save.':netErr(e)?'':String(e&&e.message||e).slice(0,140);
+    setSync(cloud.problem?'problem':'offline');cloud.retry=setTimeout(pushNow,cloud.problem?30000:10000)}
 }
 async function syncDown(target){
   if(!cloud.org)return;if(cloud.saving||cloud.pulling){cloud.pendingPull=true;return}
@@ -1671,7 +1720,7 @@ async function afterLogin(user){
   cloud.uid=user.id;cloud.email=user.email;gate('<p class="muted">Opening your ciderhouse…</p>');
   let mem=null;
   try{const {data,error}=await sb.from('org_members').select('org_id,role,orgs(name)').eq('user_id',user.id);if(error)throw error;mem=data}
-  catch(e){const k=Object.keys(localStorage).find(k=>k.startsWith(STORE+'-cloud-'));const c=k&&readCache(k);if(c&&c.db){cloud.org=k.slice((STORE+'-cloud-').length);Object.assign(cloud,{sent:loadSent(c.version),base:c.base,version:c.version,dirty:c.dirty,orgName:c.orgName||'',meId:c.meId});db=c.db;migrate();finishBoot('offline');return}
+  catch(e){if(await openOffline())return;
     gate(`<div class="gate-err">Couldn't reach the database: ${esc(e.message||e)}</div><button class="btn" onclick="location.reload()">Try again</button>`);return}
   if(!mem.length){ // first person in: set up the ciderhouse
     gate(`<p>Welcome. Name your ciderhouse to finish setting up. You'll be its owner.</p><form id="orgForm"><label class="field"><span>Business name</span><input id="org_name" required placeholder="e.g. Hood River Cider Co."></label><div class="gate-err" id="gateErr"></div><button class="btn primary" type="submit">Create</button></form><p class="small muted">Joining someone else's ciderhouse? Ask its owner to add ${esc(user.email)} on the Users page, then sign in again.</p><button class="btn ghost" data-act="signOut">Sign out</button>`);
@@ -1681,19 +1730,20 @@ async function afterLogin(user){
       afterLogin(user)});return}
   const m=mem[0];cloud.org=m.org_id;cloud.orgName=m.orgs?.name||'';
   // start from this device's copy and fetch only what changed since; download everything the first time
-  const c=readCache();let srv;
+  const c=await readCache();let srv;
   try{if(c&&c.base&&c.version&&Object.keys(c.base).length){cloud.base=c.base;cloud.version=c.version;cloud.sent=loadSent(c.version);
       const {data:vr,error:ev}=await sb.from('app_state').select('version').eq('org_id',cloud.org).single();if(ev)throw ev;
       srv=vr.version===c.version?{base:c.base,version:c.version}:await fetchServer(vr.version)}
-    else{const {data:row,error}=await sb.from('app_state').select('data,version').eq('org_id',cloud.org).single();if(error)throw error;srv={base:row.data,version:row.version}}}
-  catch(error){if(c&&c.db){Object.assign(cloud,{sent:loadSent(c.version),base:c.base,version:c.version,dirty:c.dirty,meId:c.meId});db=c.db;migrate();finishBoot('offline');return}gate(`<div class="gate-err">${esc(error.message||error)}</div>`);return}
+    else{const {data:row,error}=await sb.from('app_state').select('data,version').eq('org_id',cloud.org).single();if(error)throw error;srv={base:scrub(row.data),version:row.version}}}
+  catch(error){if(await openOffline())return;gate(`<div class="gate-err">${esc(error.message||error)}</div>`);return}
   if(!srv.base||!Object.keys(srv.base).length){db=blankDb(cloud.orgName,user.email);cloud.version=srv.version;cloud.base={}}
   else{if(srv.version!==cloud.version)cloud.sent=[];cloud.base=clone(srv.base);cloud.version=srv.version;clashes=[];
     // offline edits from last time on this device win over what they changed; everything else comes from the server
-    if(c&&c.dirty&&c.db&&c.base){db=mergeIn(c.base,c.db,srv);cloud.dirty=true}else db=clone(srv.base);
+    if(c&&c.dirty&&c.db&&c.base){db=mergeIn(c.base,c.db,srv);cloud.dirty=true;lsSet(dirtyKey(),TAB)}else db=clone(srv.base);
     migrate()}
   let u=db.users.find(x=>(x.email||'').toLowerCase()===user.email.toLowerCase());
   if(!u&&m.role==='owner'){u={id:uid('u'),name:user.email.split('@')[0],email:user.email,phone:'',roleId:'owner',crew:'',active:true};db.users.push(u);cloud.dirty=true}
+  if(u&&m.role==='owner'&&(u.active===false||!can('users','edit',u))){u.active=true;if(!can('users','edit',u))u.roleId='owner';cloud.dirty=true} // nobody can lock the owner out
   if(!u||u.active===false){gate(`<p>${esc(user.email)} isn't set up as a user in ${esc(cloud.orgName)} yet${u?' (the account is turned off)':''}. Ask the owner to add you on the Users page.</p><button class="btn" data-act="signOut">Sign out</button>`);return}
   cloud.meId=u.id;raiseClashes();finishBoot();
 }
@@ -1701,22 +1751,29 @@ function finishBoot(st){
   $('#gate').hidden=true;$('#gate').innerHTML='';cloud.state=st||'synced';
   if(sb&&cloud.org&&!cloud.chan){cloud.chan=sb.channel('org-'+cloud.org,{config:{broadcast:{self:false}}}).on('broadcast',{event:'saved'},p=>{if(p.payload&&p.payload.v>cloud.version)syncDown(p.payload.v)}).subscribe()}
   if(cloud.dirty||makePatch(cloud.base,db))queuePush();
-  if(!cloud.poll){cloud.poll=setInterval(()=>{if(!document.hidden)syncDown()},60000);
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncDown();else{writeCache(true);if(cloud.dirty)pushNow()}});
-    window.addEventListener('pagehide',()=>writeCache(true));window.addEventListener('online',()=>{if(cloud.dirty)pushNow();else syncDown()})}
+  if(!cloud.poll){cloud.poll=setInterval(()=>{if(!document.hidden){syncDown();sendPhotos()}},60000);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncDown();else{flushCache();if(cloud.dirty)pushNow()}});
+    window.addEventListener('pagehide',flushCache);window.addEventListener('online',()=>{if(cloud.dirty)pushNow();else syncDown();sendPhotos()})}
   if(['soedit','poedit','blend'].includes(view.page)&&!draft)view={page:'today'};
-  render();hashGo(); plcLoad().then(()=>{if(plc.loaded||plc.err)render()}); } async function cloudBoot(){
+  render();hashGo();sendPhotos(); plcLoad().then(()=>{if(plc.loaded||plc.err)render()}); } async function cloudBoot(){
   gate('<p class="muted">Loading…</p>');
   try{await loadScript(SUPABASE_JS)}catch(e){gate(`<div class="gate-err">Couldn't load the sign-in library. Check your connection.</div><button class="btn" onclick="location.reload()">Try again</button>`);return}
   sb=window.supabase.createClient(CLOUD.supabaseUrl,CLOUD.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true}});
   assetsCap={upload:async(blob,o)=>{const path=`${cloud.org}/${uid('ph')}.jpg`;const {error}=await sb.storage.from('photos').upload(path,blob,{contentType:(o&&o.type)||'image/jpeg',upsert:false});if(error)throw error;return{id:path,sb:true}},
     delete:async id=>{await sb.storage.from('photos').remove([id])},list:async()=>({assets:[],usage:null})};
-  const {data:{session}}=await sb.auth.getSession();
-  if(!session){showLogin();return}
+  // Signed in on this device but no signal: open the device's copy now. The sign-in renews itself when signal is back.
+  const known=()=>Object.keys(localStorage).some(k=>/^sb-.*-auth-token$/.test(k));
+  if(navigator.onLine===false&&known()&&await openOffline())return;
+  const {data:{session},error}=await sb.auth.getSession();
+  if(!session){if(error&&netErr(error)&&known()&&await openOffline())return;showLogin();return}
   afterLogin(session.user);
 }
 A_LATE.push(()=>{
-  A.signOut=async()=>{try{if(cloud.dirty)await pushNow()}catch(e){}try{localStorage.removeItem(cacheKey())}catch(e){}await sb.auth.signOut();location.reload()};
+  A.signOut=async()=>{try{if(cloud.dirty)await pushNow();await sendPhotos()}catch(e){}const left=cloud.org&&db&&(cloud.dirty||db.photos.some(p=>p.local&&localUrls[p.id]));
+    if(left&&delArm!=='signOut'){delArm='signOut';toast("Some changes haven't been sent yet. Wait for signal, or tap Sign out again to lose them.");setTimeout(()=>{if(delArm==='signOut')delArm=null},8000);return}
+    const k=cloud.org&&cacheKey(),mine=cloud.org&&[dirtyKey(),sentStore()];clearTimeout(writeCache.t);writeCache.t=null;clearTimeout(cloud.timer);clearTimeout(cloud.retry);cloud.org=null;cloud.dirty=false;
+    if(k){[k,...mine,STORE+'-org'].forEach(lsDel);await writeCache.p;await CACHE.del(k).catch(()=>{});await IDB.run('readwrite',st=>st.clear()).catch(()=>{})}
+    try{await sb.auth.signOut()}catch(e){}location.reload()};
   A.changePw=()=>sheet('Change my password',[{name:'pw',label:'New password',type:'text',hint:'At least 8 characters.'}],'Change password',x=>{if(!x.pw||x.pw.length<8)return'Use at least 8 characters.';sb.auth.updateUser({password:x.pw}).then(({error})=>{if(error){toast(error.message);return}closeSheet();toast('Password changed')});return'KEEP'});
   A.memberPw=()=>sheet("Reset someone's password",[{name:'email',label:'Their account',type:'select',options:db.users.filter(u=>u.active&&u.email&&u.id!==me().id).map(u=>[u.email,`${u.name} · ${u.email}`]),full:true},{name:'pw',label:'New temporary password',type:'text',hint:'At least 8 characters. Tell them, and they can change it in Setup.'}],'Set password',x=>{
     if(!x.email)return'Pick the person.';if(!x.pw||x.pw.length<8)return'Use at least 8 characters.';busy('Setting password…');cloudFn('members',{action:'password',org_id:cloud.org,email:x.email,password:x.pw}).then(()=>{busy();closeSheet();toast('Password set')}).catch(e=>{busy();toast(e.message)});return'KEEP'});
@@ -1734,9 +1791,15 @@ const libP={};
 function loadLib(k){return libP[k]||(libP[k]=new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=LIBS[k];sc.onload=()=>res();sc.onerror=()=>{delete libP[k];rej(new Error('lib'))};document.head.appendChild(sc)}))}
 
 /* ---------- photos ---------- */
-const IDB={p:null,open(){return this.p||(this.p=new Promise((res,rej)=>{const r=indexedDB.open('bin2bottle-photos',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))},
-  async run(mode,fn){const d=await this.open();return new Promise((res,rej)=>{const t=d.transaction('p',mode),q=fn(t.objectStore('p'));t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)})},
-  put(k,v){return this.run('readwrite',s=>s.put(v,k))},get(k){return this.run('readonly',s=>s.get(k))},del(k){return this.run('readwrite',s=>s.delete(k))}};
+const mkIDB=name=>({p:null,open(){return this.p||(this.p=new Promise((res,rej)=>{const r=indexedDB.open(name,1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>{this.p=null;rej(r.error)}}))},
+  async run(mode,fn){const d=await this.open();return new Promise((res,rej)=>{const t=d.transaction('p',mode),q=fn(t.objectStore('p'));t.oncomplete=()=>res(q&&q.result);t.onerror=t.onabort=()=>rej(t.error)})},
+  put(k,v){return this.run('readwrite',s=>s.put(v,k))},get(k){return this.run('readonly',s=>s.get(k))},del(k){return this.run('readwrite',s=>s.delete(k))}});
+const IDB=mkIDB('bin2bottle-photos'),CACHE=mkIDB('bin2bottle-cache');
+// Photos taken without signal go up once it's back. Only the device that took one has it.
+async function sendPhotos(){if(!CLOUD||!assetsCap||!cloud.org||sendPhotos.on||navigator.onLine===false)return;sendPhotos.on=true;let n=0;
+  try{for(const id of db.photos.filter(p=>p.local&&!p.assetId).map(p=>p.id)){const b=await IDB.get(id);if(!b)continue;const u=await assetsCap.upload(b,{type:b.type||'image/jpeg'}),p=db.photos.find(x=>x.id===id);if(!p){assetsCap.delete(u.id);continue}
+    p.assetId=u.id;if(u.sb)p.sb=true;delete p.local;save();n++;await writeCache(true);await IDB.del(id)}}catch(e){}
+  sendPhotos.on=false;if(n){toast(`${n} photo${n>1?'s':''} sent`);if(!formOpen())render()}}
 const localUrls={};
 async function compressImage(file,max=1600,q=.82){
   const url=URL.createObjectURL(file);
@@ -1756,6 +1819,7 @@ async function storePhotos(files,target,caption=''){
       db.photos.push(rec);out.push(rec)}catch(e){fails++}
   }
   save();if(fails)toast(`${fails} photo${fails>1?'s':''} couldn't be read. On iPhone, set Camera format to Most Compatible.`);
+  else if(CLOUD&&out.some(p=>p.local))toast('No signal. The photo is on this device and goes up when signal is back.');
   return out;
 }
 const photosOf=t=>listBy('photos','target',t);
@@ -1939,7 +2003,7 @@ function renderNav(){
 }
 function render(){
   GEN++;cloud.stale=false;planCache=null;try{syncPlanWOs()}catch(e){console.error(e)}try{syncMaintWOs()}catch(e){console.error(e)}
-  const onb=db.facility&&!db.facility.configured;document.body.classList.toggle('onb',!!onb);
+  const onb=db.facility&&(!db.facility.configured||obOpen);document.body.classList.toggle('onb',!!onb);
   if(onb){$('#main').innerHTML=PAGES.onboard();return}
   renderNav();
   if((['intake','wt','compare'].includes(view.page)&&!MOD.fruit())||(view.page==='plan'&&!fruitKind()))view={page:'today'};
@@ -2558,7 +2622,7 @@ PAGES.work=()=>{
   const tab=view.tab||'open',T=today(),open=db.workOrders.filter(w=>w.status==='open'&&pick(w)).sort((a,b)=>(a.due+(a.dueTime||'')).localeCompare(b.due+(b.dueTime||'')));
   const tabs=`<div class="tabs" role="tablist"><button role="tab" aria-selected="${tab==='open'}" ${go('work',null,'open')}>Open (${db.workOrders.filter(w=>w.status==='open').length})</button><button role="tab" aria-selected="${tab==='forecast'}" ${go('work',null,'forecast')}>Coming up</button><button role="tab" aria-selected="${tab==='done'}" ${go('work',null,'done')}>Done</button><button role="tab" aria-selected="${tab==='rules'}" ${go('work',null,'rules')}>Addition rules</button></div>`;
   const hd=head('Work orders','Additions, cleaning, racking and barrel work, with the math done for you.',`<button class="btn primary" data-act="newWO">New work order</button>`);
-  if(tab==='done'){const done=db.workOrders.filter(w=>w.status==='done'&&(f==='all'||f==='none'||(w.doneById||w.assigneeId)===(f==='me'?me().id:f))).sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||''));return `${hd}${tabs}${filt}${done.length?`<div class="wos">${done.map(w=>woCard(w)).join('')}</div>`:empty('Nothing completed yet.')}`}
+  if(tab==='done'){const done=db.workOrders.filter(w=>w.status==='done'&&(f==='all'||f==='none'||(w.doneById||w.assigneeId)===(f==='me'?me().id:f))).sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||''));return `${hd}${tabs}${filt}${done.length?`<div class="wos">${capped('wo',done,l=>l.map(w=>woCard(w)).join(''))}</div>${moreBtn('wo',done)}`:empty('Nothing completed yet.')}`}
   if(tab==='rules')return `${hd}${tabs}
    <p class="muted">Rules create addition work orders on their own. Press rules fire when juice lands in a tank. Brix rules fire when a reading crosses the trigger, and show up under Coming up before then.</p>
    <div class="panel scroll"><table class="t"><thead><tr><th>Rule</th><th>When</th><th>Applies to</th><th>Additions</th><th></th></tr></thead><tbody>
@@ -2589,7 +2653,6 @@ function calcPreview(gal,ruleId){const r=db.protocols.find(x=>x.id===ruleId);if(
   return `<div class="amts">${r.items.map(it=>{const c=calcItem(it,gal);return `<div class="amt"><span>${esc(c.additive)} · ${c.rate} ${UNITS[c.unit]}</span><b>${fAmt(c.amount,c.amountUnit)}</b></div><p class="est mono">${esc(c.how)}</p>`}).join('')}</div>`}
 
 /* barrels */
-function barrelGroups(empties){const g={};empties.forEach(b=>{const k=`${b.oak}|${b.cooperage}|${b.toast}|${b.year}`;(g[k]=g[k]||[]).push(b)});return g}
 const barrelAge=b=>{const y=new Date().getFullYear()-b.year;return y<=0?'New':`${y} yr`};
 function barrelsTab(){
   const brl=db.vessels.filter(isBarrel),T=today();
@@ -2732,8 +2795,8 @@ PAGES.runs=()=>{
   ${MOD.fruit()?learningSection():''}
   ${(db.voided||[]).some(x=>x.kind==='run')?`<section><h2>Cancelled</h2><div class="panel scroll"><table class="t"><thead><tr><th>Run</th><th>What it was</th><th>Cancelled</th><th>Why</th></tr></thead><tbody>${db.voided.filter(x=>x.kind==='run').slice().reverse().map(x=>`<tr><td class="mono">${esc(x.no)}</td><td class="small">${esc(x.label)}</td><td class="small">${esc(userName(x.by)||'')} · ${fDate(iso(new Date(x.at)))}</td><td class="small">${esc(x.reason||'—')}</td></tr>`).join('')}</tbody></table></div></section>`:''}
   ${glass_?`<section><h2>${fr&&!MOD.batch()&&!MOD.still()?'Finished press runs':'Finished production runs'}</h2><div class="panel scroll"><table class="t"><thead><tr><th>Run</th><th>Date</th><th>Machine</th><th>Lot</th><th class="r">Tons</th><th class="r">Gallons</th><th class="r">Gal/ton</th></tr></thead><tbody>
-  ${done.map(r=>{const t=runTons(r),g=runGal(r);return `<tr class="link" ${go('run',r.id)}><td><b class="mono">${r.no}</b></td><td class="num">${fDate(r.date)}</td><td>${esc(runMachineName(r))}</td><td>${esc(r.lotCode)}</td><td class="r num">${fmt(t,2)}</td><td class="r num">${fmt(g)}</td><td class="r num">${t?fmt(g/t,1):'—'}</td></tr>`}).join('')}
-  </tbody></table></div></section>`:''}`;
+  ${capped('run',done,l=>l.map(r=>{const t=runTons(r),g=runGal(r);return `<tr class="link" ${go('run',r.id)}><td><b class="mono">${r.no}</b></td><td class="num">${fDate(r.date)}</td><td>${esc(runMachineName(r))}</td><td>${esc(r.lotCode)}</td><td class="r num">${fmt(t,2)}</td><td class="r num">${fmt(g)}</td><td class="r num">${t?fmt(g/t,1):'—'}</td></tr>`}).join(''))}
+  </tbody></table></div>${moreBtn('run',done)}</section>`:''}`;
 };
 function runLinksRow(r){const m=M(r.machineId);if(!linkable(m))return'';const ls=linkedIds(r).map(M),can=db.machines.some(x=>x!==m&&linkable(x));if(!ls.length&&!can)return'';
   return `<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="muted">${ls.length?'Running with':'No machines linked'}</span>${ls.map(x=>`<button class="tag" ${go('eq',x.id)}>${esc(x.name)}${x.status==='down'?' · DOWN':''}</button>`).join('')}${can?`<button class="btn sm" data-act="runLinks" data-id="${r.id}">${ls.length?'Change linked machines':'Link a machine'}</button>`:''}</div>`}
@@ -2882,8 +2945,8 @@ PAGES.packaging=()=>{
   ${live.length?`<section><h2>On the line now</h2><div class="wos">${live.map(packCard).join('')}</div></section>`:''}${tabs}`;
   if(tab==='downtime')return hd+downtimeTab();
   if(tab==='runs')return `${hd}${db.bottlings.length?`<div class="panel scroll"><table class="t"><thead><tr><th>Run</th><th>Date</th><th>Lot</th><th>Format</th><th class="r">Units</th><th class="r">Gallons</th><th class="r">Lost</th><th class="r">Time</th><th class="r">Down</th><th class="r">Per hour</th><th class="r">Efficiency</th></tr></thead><tbody>
-   ${[...db.bottlings].reverse().map(b=>{const s=packStats(b);return `<tr><td class="mono">${b.no}</td><td class="num">${fDate(b.date)}</td><td>${lotLink(L(b.lotId))}</td><td class="small">${fmtOf(b).name}</td><td class="r num">${fmt(b.cases)}${b.rejects?`<div class="est">${fmt(b.rejects)} rejected</div>`:''}</td><td class="r num">${fmt(b.gal,1)}</td><td class="r num">${b.loss?fmt(b.loss,1):''}</td>
-    <td class="r num">${s?fDur(s.run):''}</td><td class="r num">${b.downMin?fmt(b.downMin)+' min':''}</td><td class="r num">${s?fmt(s.perHour):''}</td><td class="r num">${s?`<b>${fmt(s.oee*100)}%</b><div class="est">${fmt(s.A*100)}% up · ${fmt(Math.min(1.5,s.P)*100)}% speed · ${fmt(s.Q*100)}% good</div>`:'<span class="muted small">No times</span>'}</td></tr>`}).join('')}</tbody></table></div>
+   ${capped('bt',[...db.bottlings].reverse(),l=>l.map(b=>{const s=packStats(b);return `<tr><td class="mono">${b.no}</td><td class="num">${fDate(b.date)}</td><td>${lotLink(L(b.lotId))}</td><td class="small">${fmtOf(b).name}</td><td class="r num">${fmt(b.cases)}${b.rejects?`<div class="est">${fmt(b.rejects)} rejected</div>`:''}</td><td class="r num">${fmt(b.gal,1)}</td><td class="r num">${b.loss?fmt(b.loss,1):''}</td>
+    <td class="r num">${s?fDur(s.run):''}</td><td class="r num">${b.downMin?fmt(b.downMin)+' min':''}</td><td class="r num">${s?fmt(s.perHour):''}</td><td class="r num">${s?`<b>${fmt(s.oee*100)}%</b><div class="est">${fmt(s.A*100)}% up · ${fmt(Math.min(1.5,s.P)*100)}% speed · ${fmt(s.Q*100)}% good</div>`:'<span class="muted small">No times</span>'}</td></tr>`}).join(''))}</tbody></table></div>${moreBtn('bt',db.bottlings)}
    <p class="small muted">Efficiency is time running × speed against the target under Planning (${fmt(db.settings.packCases||75)} cases or ${fmt(db.settings.packKegs||20)} kegs an hour) × good units. ${esc(packRate('cases').src)}.</p>`:empty('No packaging recorded yet.')}`;
   return `${hd}
   <section><div class="sec-head"><h2>Packaged goods</h2><button class="btn sm" data-act="openingCases">Add goods you already have</button></div>${sk.length?`<div class="panel scroll"><table class="t"><thead><tr><th>SKU</th><th>Cider</th><th>Format</th><th>Lot</th><th class="r">Packed</th><th class="r">Shipped</th><th class="r">On hand</th><th></th></tr></thead><tbody>
@@ -2905,13 +2968,13 @@ PAGES.orders=()=>{
   const tabs=`<div class="tabs" role="tablist"><button role="tab" aria-selected="${tab==='so'}" ${go('orders',null,'so')}>Sales orders</button><button role="tab" aria-selected="${tab==='po'}" ${go('orders',null,'po')}>Purchase orders</button><button role="tab" aria-selected="${tab==='bol'}" ${go('orders',null,'bol')}>Bills of lading</button></div>`;
   if(tab==='po')return `${head('Orders','Fruit and supply purchases, with tons received against each PO.',`<button class="btn" data-act="importPO">Import from photo or scan</button><button class="btn primary" data-act="newPO">New purchase order</button>`)}${tabs}
    <div class="panel scroll"><table class="t"><thead><tr><th>PO</th><th>Date</th><th>Vendor</th><th>Items</th><th class="r">Total</th><th>Status</th></tr></thead><tbody>
-   ${[...db.pos].reverse().map(p=>`<tr class="link" ${go('po',p.id)}><td><b class="mono">${p.no}</b></td><td class="num">${fDate(p.date)}</td><td>${esc(P(p.partyId).name)}</td><td class="small">${p.lines.map(l=>esc(l.desc)).join('<br>')}</td><td class="r num">${money(poTotal(p))}</td><td>${chip(p.status,p.status==='received'?'ok':p.status==='open'?'warn':'')}</td></tr>`).join('')}</tbody></table></div>`;
+   ${capped('po',[...db.pos].reverse(),l=>l.map(p=>`<tr class="link" ${go('po',p.id)}><td><b class="mono">${p.no}</b></td><td class="num">${fDate(p.date)}</td><td>${esc(P(p.partyId).name)}</td><td class="small">${p.lines.map(l=>esc(l.desc)).join('<br>')}</td><td class="r num">${money(poTotal(p))}</td><td>${chip(p.status,p.status==='received'?'ok':p.status==='open'?'warn':'')}</td></tr>`).join(''))}</tbody></table></div>${moreBtn('po',db.pos)}`;
   if(tab==='bol')return `${head('Orders','Bills of lading are created when an order ships.')}${tabs}
    ${db.bols.length?`<div class="panel scroll"><table class="t"><thead><tr><th>BOL</th><th>Date</th><th>Consignee</th><th>Carrier</th><th>Type</th><th>Order</th></tr></thead><tbody>
-   ${[...db.bols].reverse().map(b=>`<tr class="link" ${go('bol',b.id)}><td><b class="mono">${b.no}</b></td><td class="num">${fDate(b.date)}</td><td>${esc(P(b.partyId).name)}</td><td>${esc(P(b.carrierId).name)}</td><td>${b.inbond?chip('In bond','accent'):chip('Taxpaid')}</td><td class="mono">${db.sos.find(s=>s.id===b.soId)?.no||'—'}</td></tr>`).join('')}</tbody></table></div>`:empty('No shipments yet.')}`;
+   ${capped('bol',[...db.bols].reverse(),l=>l.map(b=>`<tr class="link" ${go('bol',b.id)}><td><b class="mono">${b.no}</b></td><td class="num">${fDate(b.date)}</td><td>${esc(P(b.partyId).name)}</td><td>${esc(P(b.carrierId).name)}</td><td>${b.inbond?chip('In bond','accent'):chip('Taxpaid')}</td><td class="mono">${db.sos.find(s=>s.id===b.soId)?.no||'—'}</td></tr>`).join(''))}</tbody></table></div>${moreBtn('bol',db.bols)}`:empty('No shipments yet.')}`;
   return `${head('Orders','Bulk juice, bulk cider, packaged goods and custom crush billing.',`<button class="btn primary" data-act="newSO">New sales order</button>`)}${tabs}
    <div class="panel scroll"><table class="t"><thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Contains</th><th class="r">Gallons</th><th class="r">Total</th><th>Status</th></tr></thead><tbody>
-   ${[...db.sos].reverse().map(s=>{const g=s.lines.filter(x=>x.type.startsWith('bulk')).reduce((a,x)=>a+(x.qty||0),0);return `<tr class="link" ${go('so',s.id)}><td><b class="mono">${s.no}</b></td><td class="num">${fDate(s.date)}</td><td>${esc(P(s.partyId).name)}</td><td>${[...new Set(s.lines.map(x=>x.type))].map(t=>chip(lineTypeName(t))).join(' ')}</td><td class="r num">${g?fmt(g):'—'}</td><td class="r num">${money(soTotal(s))}</td><td>${s.status==='shipped'?chip('Shipped','ok'):chip('Draft','warn')}</td></tr>`}).join('')}</tbody></table></div>`;
+   ${capped('so',[...db.sos].reverse(),l=>l.map(s=>{const g=s.lines.filter(x=>x.type.startsWith('bulk')).reduce((a,x)=>a+(x.qty||0),0);return `<tr class="link" ${go('so',s.id)}><td><b class="mono">${s.no}</b></td><td class="num">${fDate(s.date)}</td><td>${esc(P(s.partyId).name)}</td><td>${[...new Set(s.lines.map(x=>x.type))].map(t=>chip(lineTypeName(t))).join(' ')}</td><td class="r num">${g?fmt(g):'—'}</td><td class="r num">${money(soTotal(s))}</td><td>${s.status==='shipped'?chip('Shipped','ok'):chip('Draft','warn')}</td></tr>`}).join(''))}</tbody></table></div>${moreBtn('so',db.sos)}`;
 };
 function partyBlock(label,p){
   return `<div><span class="label">${label}</span><b>${esc(p.name)}</b>${p.contact?`<span>${esc(p.contact)}</span>`:''}${p.address?`<span class="small muted">${esc(p.address)}</span>`:''}${p.email?`<span class="small">${esc(p.email)}</span>`:''}${p.bondNo?`<span class="small mono">Bond ${esc(p.bondNo)}</span>`:''}</div>`;
@@ -3236,7 +3299,7 @@ PAGES.ttb=()=>{const tabs=ttbTabs(),cur=ttbTab&&tabs.some(x=>x[0]===ttbTab)?ttbT
   return cur==='beer'?beerReport():cur==='spirits'?spiritsReport():cur==='check'?taxCheck():wineReport()};
 
 /* ---------- onboarding ---------- */
-let ob=null;
+let ob=null,obOpen=false; // obOpen: someone tapped "Change what you make" on this device
 PAGES.onboard=()=>{
   if(!ob){const f=db.facility||{};ob={step:1,types:new Set(f.types||[]),name:P('OURS').name,permits:{...(f.permits||{})},tier:f.tier??1,samples:new Set(),press:f.press??((f.types||[]).length?true:null)}}
   const steps=['What you make','Permits','Your setup'].map((n,i)=>`<span class="${ob.step===i+1?'on':''}">${i+1} · ${n}</span>`).join('');
@@ -3244,7 +3307,7 @@ PAGES.onboard=()=>{
    <div class="types">${Object.entries(FTYPES).map(([k,t])=>`<button class="type-card" data-act="obToggle" data-t="${k}" aria-pressed="${ob.types.has(k)}"><div class="top"><h3>${t.name}</h3><span class="box">${ob.types.has(k)?'✓':''}</span></div><p>${esc(t.desc)}</p><ul>${t.gets.map(g=>`<li>${esc(g)}</li>`).join('')}</ul><span class="chip">${PERMITS[t.permit].name}</span></button>`).join('')}</div>
    ${fruitKind([...ob.types])?`<section class="onb-press"><h2>Do you press your own fruit?</h2><p class="muted small">This decides whether you see receiving, bins and press runs. You can change it later in Setup.</p>
     <div class="types">${[['yes',true,'Yes, we press here','Fruit comes in by the bin. You get weigh tags, bin tags, press runs and the harvest schedule.'],['no',false,'No, juice comes in pressed','You buy juice or have it pressed elsewhere. Juice arrivals go straight to tank, and the fruit screens stay out of the way.']].map(([k,v,t,x])=>`<button class="type-card" data-act="obPress" data-v="${k}" aria-pressed="${ob.press===v}"><div class="top"><h3>${t}</h3><span class="box">${ob.press===v?'✓':''}</span></div><p>${x}</p></button>`).join('')}</div></section>`:''}
-   <div class="onb-foot"><span class="muted">${!ob.types.size?'Pick at least one to continue.':fruitKind([...ob.types])&&ob.press===null?'Say whether you press your own fruit to continue.':`${ob.types.size} selected`}</span><button class="btn primary" data-act="obNext" ${ob.types.size&&!(fruitKind([...ob.types])&&ob.press===null)?'':'disabled'}>Continue</button></div></div>`;
+   <div class="onb-foot"><span class="muted">${!ob.types.size?'Pick at least one to continue.':fruitKind([...ob.types])&&ob.press===null?'Say whether you press your own fruit to continue.':`${ob.types.size} selected`}</span>${obOpen?'<button class="btn" data-act="obCancel">Cancel</button>':''}<button class="btn primary" data-act="obNext" ${ob.types.size&&!(fruitKind([...ob.types])&&ob.press===null)?'':'disabled'}>Continue</button></div></div>`;
   if(ob.step===2){const need=permitsNeeded([...ob.types]);
    return `<div class="onb"><div class="onb-steps">${steps}</div>${head('Your permits','Each permit gets its own TTB report. Hard cider and mead report on the winery form; seltzer made from sugar or malt reports on the brewery form.')}
    <div class="card fields"><label class="field full"><span>Business name</span><input id="ob_name" value="${esc(ob.name)}"></label>
@@ -4141,7 +4204,7 @@ A.obFinish=()=>{
   db.facility={types,permits:Object.fromEntries(Object.entries(ob.permits).filter(([k,v])=>keep(k)&&v)),tier:ob.tier,configured:true,...(fruitKind(types)?{press:ob.press!==false}:{})};
   const us=P('OURS');us.name=ob.name;if(db.facility.permits.wine)us.bondNo=db.facility.permits.wine;
   db.seeded=db.seeded||{};ob.samples.forEach(t=>{if(!db.seeded[t]){SEED_EXTRA[t]?.(db);db.seeded[t]=true}});
-  ob=null;taxS=null;ttbTab=null;save();nav('today');toast('Setup saved. Change it any time in Setup.');
+  ob=null;obOpen=false;taxS=null;ttbTab=null;save();nav('today');toast('Setup saved. Change it any time in Setup.');
 };
 A.ttbTab=d=>{ttbTab=d.t;if(d.t!=='check'&&draft===taxS)draft=null;render()};
 A.taxAddLine=()=>{taxS.adds.push({additive:'',rate:null,unit:'pct_vol'});render()};
@@ -4153,7 +4216,9 @@ function pressBusy(){const r=db.runs.find(r=>r.status!=='done'&&r.source!=='batc
 A.editPressing=()=>sheet('Do you press your own fruit?',[{name:'press',label:'Fruit',type:'select',options:[['yes','Yes, we press fruit here'],['no','No, juice comes in already pressed']],value:MOD.fruit()?'yes':'no',full:true}],'Save',x=>{
   const on=x.press==='yes';if(!on){const b=pressBusy();if(b)return b}db.facility={...fac(),press:on};save();closeSheet();render();toast(on?'Receiving and press runs are on':'Receiving, bins and press runs are hidden')},
   'With No, receiving, bins, weigh tags and press runs are hidden for everyone. Nothing already recorded is deleted, and you can switch back any time.');
-A.editFacility=()=>{db.facility.configured=false;ob=null;save();render()};
+A.editFacility=()=>{ob=null;obOpen=true;render();window.scrollTo(0,0)};
+A.obCancel=()=>{ob=null;obOpen=false;render()};
+A.showMore=d=>{shown[d.k]=(shown[d.k]||100)+200;render()};
 A.setTheme=d=>{theme=d.t;try{localStorage.setItem(THEME_KEY,theme)}catch(e){}applyTheme();render()};
 A.receive=(d={})=>{
   const job=d.job?db.schedule.find(j=>j.id===d.job):null;
@@ -4612,7 +4677,6 @@ A.bottleAny=()=>{
   if(!vs.length){toast('No finished cider to package');return}
   sheet('Package a lot',[{name:'v',label:'From vessel',type:'select',options:vs.map(v=>[v.id,`${v.code} · ${L(v.lotId).code} · ${fmt(v.gal,1)} gal`]),full:true}],'Next',x=>{bottleSheet(V(x.v));return 'KEEP'});
 };
-A.sensor=d=>{const v=V(d.id);sheet(`Temperature sensor · ${v.code}`,[{name:'s',label:'Sensor ID',value:v.sensor,placeholder:'e.g. TT-'+v.code.slice(2),full:true}],'Save',x=>{v.sensor=x.s;save();closeSheet();render();toast(x.s?'Sensor assigned':'Sensor removed')},'Assign the probe now so live temperatures land on the right tank once the feed is connected.')};
 A.labResults=d=>{const l=L(d.id);sheet(`Lab results · ${l.code}`,[{name:'pH',label:'pH',type:'number',step:'0.01',value:l.pH},{name:'TA',label:'TA (g/L)',type:'number',step:'0.1',value:l.TA},{name:'abv',label:'Alcohol %',type:'number',step:'0.1',value:l.abv},{name:'co2',label:'CO2 (g per 100 mL)',type:'number',step:'0.01',value:l.co2??'',hint:'Leave blank if still. Hard cider, mead and wine under 8.5% are carbonated for tax over 0.64; anything else over 0.392.'},{name:'carb',label:'Carbonation',type:'select',options:[['forced','Forced'],['natural','Natural']],value:l.carb||'forced'},{name:'date',label:'True from',type:'date',value:today(),hint:'The day you carbonated or tested it. To fix a number that was wrong from the start, use the day it was finished.'}],'Save',x=>{const before=taxLabel(l),moved=+(x.abv||0)!==+(l.abv||0)||+(x.co2||0)!==+(l.co2||0)||x.carb!==(l.carb||'forced');if(moved){const de=dateErr(l,x.date);if(de)return de}Object.assign(l,{pH:x.pH,TA:x.TA});if(moved)isWine(l)?setLabs(l,x,x.date):Object.assign(l,{abv:x.abv,co2:x.co2,carb:x.carb});if(taxLabel(l)!==before)toast(`Tax class is now ${taxLabel(l)}`);save();closeSheet();render();toast('Lab results saved')},'These values print on sales orders and BOLs.')};
 
 /* schedule actions */
@@ -4887,19 +4951,24 @@ function userFields(u){return[{name:'name',label:'Name',value:u.name||'',full:tr
   {name:'roleId',label:'Role',type:'select',options:db.roles.map(r=>[r.id,r.name]),value:u.roleId||'cellar',add:['role']},{name:'crew',label:'Crew',value:u.crew||'',placeholder:'Press pad, Cellar, Barrel room…'},
   {name:'active',label:'Active (can sign in and be assigned work)',type:'check',value:u.active!==false,full:true}]}
 const ownerCount=()=>db.users.filter(u=>u.active&&can('users','edit',u)).length;
-A.addUser=()=>sheet('Add user',[...userFields({}),...(CLOUD?[{name:'pw',label:'Temporary password',type:'text',hint:'At least 8 characters. Give it to them; they can sign in right away. If they already have a Bin to Bottle account, leave it blank.'}]:[])],'Add user',x=>{if(!x.name)return'Enter a name.';if(!x.email)return'Enter an email. It is how they will sign in.';
+A.addUser=()=>sheet('Add user',[...userFields({}),...(CLOUD?[PW_FIELD]:[])],'Add user',x=>{if(!x.name)return'Enter a name.';if(!x.email)return'Enter an email. It is how they will sign in.';
   if(db.users.some(u=>(u.email||'').toLowerCase()===x.email.toLowerCase()))return`${x.email} already has an account.`;
   const pw=x.pw;delete x.pw;const nu={id:uid('u'),...x};
   if(CLOUD){busy('Creating their sign-in…');cloudFn('members',{action:'add',org_id:cloud.org,email:x.email,password:pw||'',role:can('users','edit',nu)?'admin':'member'}).then(()=>{busy();db.users.push(nu);save();closeSheet();render();toast(`${x.name} can sign in now with ${x.email}`)}).catch(e=>{busy();toast(e.message||"Couldn't create the sign-in.")});return'KEEP'}
   db.users.push(nu);save();closeSheet();render();toast(`${x.name} added`)},CLOUD?'They sign in with this email and the temporary password.':'In the production build they get an email invite to set a password.');
-A.editUser=d=>{const u=U(d.id);sheet(`Edit ${u.name}`,userFields(u),'Save',x=>{if(!x.name)return'Enter a name.';
+// The server is changed first; the record only follows when that worked, so the list never says someone is out when they aren't.
+A.editUser=d=>{const u=U(d.id);sheet(`Edit ${u.name}`,[...userFields(u),...(CLOUD&&u.active===false?[{...PW_FIELD,hint:'Needed to turn them on if they have never signed in: at least 8 characters. Leave it blank if they already have an account.'}]:[])],'Save',x=>{if(!x.name)return'Enter a name.';const pw=x.pw;delete x.pw;
   const was=can('users','edit',u),next={...u,...x},will=x.active&&can('users','edit',next);if(was&&!will&&ownerCount()<=1)return'This is the last person who can manage users. Give someone else that access first.';
-  if(CLOUD&&u.email){const em=u.email;if(!x.active&&u.active!==false)cloudFn('members',{action:'remove',org_id:cloud.org,email:em}).catch(e=>toast(e.message));
-    else if(x.active&&u.active===false)cloudFn('members',{action:'add',org_id:cloud.org,email:em,password:'',role:will?'admin':'member'}).catch(e=>toast(e.message));
-    else if(x.active&&was!==will)cloudFn('members',{action:'role',org_id:cloud.org,email:em,role:will?'admin':'member'}).catch(e=>toast(e.message))}
-  Object.assign(u,x);if(!x.active)db.workOrders.forEach(w=>{if(w.status==='open'&&w.assigneeId===u.id)w.assigneeId=''});
-  Object.keys(db.settings.woRouting).forEach(k=>{if(db.settings.woRouting[k]===u.id&&!can('work','own',u))db.settings.woRouting[k]=''});
-  save();closeSheet();render();toast(x.active?'User saved':`${u.name} deactivated · their open work orders are now unassigned`)})};
+  const em=(u.email||'').toLowerCase(),moved=(x.email||'').toLowerCase()!==em;
+  if(CLOUD&&em&&moved&&u.active!==false)return`They sign in with ${u.email}. To change it, add them again with the new email, then turn this one off.`;
+  if(moved&&x.email&&db.users.some(q=>q!==u&&(q.email||'').toLowerCase()===x.email.toLowerCase()))return`${x.email} already has an account.`;if(CLOUD&&x.active&&!x.email)return'Enter an email. It is how they sign in.';
+  const done=()=>{Object.assign(u,x);if(!x.active)db.workOrders.forEach(w=>{if(w.status==='open'&&w.assigneeId===u.id)w.assigneeId=''});
+    Object.keys(db.settings.woRouting).forEach(k=>{if(db.settings.woRouting[k]===u.id&&!can('work','own',u))db.settings.woRouting[k]=''});
+    save();closeSheet();render();toast(x.active?'User saved':`${u.name} deactivated · their open work orders are now unassigned`)};
+  const call=!CLOUD?null:!x.active?(u.active!==false&&em?{action:'remove',email:em}:null):u.active===false?{action:'add',email:x.email,password:pw||'',role:will?'admin':'member'}:{action:'role',email:em,role:will?'admin':'member'};
+  if(!call)return done();busy('Saving…');
+  cloudFn('members',{org_id:cloud.org,...call}).catch(e=>{if(call.action==='remove'&&NO_LOGIN.test(e.message))return;throw e}).then(()=>{busy();done()}).catch(e=>{busy();toast(`Not saved. ${e.message}`)});return'KEEP'})};
+const NO_LOGIN=/No account uses that email|isn't part of this ciderhouse/; // nothing to take away
 A.addRole=()=>sheet('Add role',[{name:'name',label:'Role name',full:true},{name:'desc',label:'What it is for',full:true},{name:'copy',label:'Start from',type:'select',options:db.roles.map(r=>[r.id,r.name]),value:'cellar'}],'Add role',x=>{
   if(!x.name)return'Name the role.';const src=db.roles.find(r=>r.id===x.copy);db.roles.push({id:uid('role'),name:x.name,desc:x.desc,perms:{...src.perms}});save();closeSheet();view.tab='roles';render();toast(`${x.name} added. Adjust its access in the table.`)});
 A.routing=()=>{const R0=db.settings.woRouting;sheet('Work order routing',Object.entries(WO_TYPES).map(([k,n])=>({name:k,label:n,type:'select',options:[['','Leave unassigned'],...assignable().map(u=>[u.id,`${u.name} · ${roleOf(u).name}`])],add:['user'],value:R0[k]||''})),'Save',x=>{
@@ -5009,8 +5078,6 @@ const TYPE_HIDES={elevator:PRESS_FIELDS,belt:['cycleMin','capTons','plannedTons'
 function machineTypeShow(t,changed){const h=TYPE_HIDES[t]||['minPerBin'];PRESS_FIELDS.forEach(n=>{const el=$('#f_'+n);if(el)el.closest('.field').hidden=h.includes(n)});const p=$('#f_pairIds');if(p)p.hidden=['brewhouse','mixer','still'].includes(t);
   const mt=$('#f_metric');if(changed&&mt&&t==='belt')mt.value='bins'}  // a belt press fills its glass by bins left
 const beltCheck=x=>(x.type==='elevator'&&(x.metric='gallons'),['brewhouse','mixer'].includes(x.type)&&(x.metric='volume'),x.type==='still'&&!['proof','volume'].includes(x.metric)&&(x.metric='proof'),!allowedMetrics(x).includes(x.metric))?(x.type==='belt'?'A continuous belt press has no program timer. Have its glass fill by gallons or bins left.':`A ${MTYPE[x.type].toLowerCase()} can fill by ${allowedMetrics(x).map(k=>METRIC_NAME[k].toLowerCase()).join(', ')}.`):null;
-A.addMachine=()=>A.addEquipment({kind:'m:'+defMachType(),title:'Add machine'});
-A.editMachine=d=>A.editEquipment(d);
 A.addVessel=()=>sheet('Add vessel',[{name:'code',label:'Code',placeholder:'T-15'},{name:'cap',label:'Capacity (gal)',type:'number'},{name:'kind',label:'Kind',type:'select',options:[['Stainless tank','Stainless tank'],['Open-top fermenter','Open-top fermenter'],['Barrel','Barrel'],['Tote','Tote']],value:'Stainless tank'},{name:'location',label:'Location',type:'select',options:db.locations.map(l=>[l.name,l.name]),value:db.locations[0]?.name,add:['location']}],'Add vessel',x=>{
   if(!x.code||!x.cap)return'Enter a code and capacity.';const code=x.code.toUpperCase();if(V(code))return`${code} already exists.`;
   db.vessels.push({id:code,code,cap:x.cap,kind:x.kind,location:x.location,lotId:null,gal:0,sensor:''});save();closeSheet();render();toast(`${code} added`)});
@@ -5104,7 +5171,12 @@ document.addEventListener('change',e=>{
     openQuick(type,ctx,r=>{closeSheet();setPath(draft,path,r.id);if(path==='partyId'&&draft.no.startsWith('PO'))draft.lines.forEach(l=>{if(l.blockId&&BK(l.blockId)?.growerId!==r.id)l.blockId=''});render()},()=>{closeSheet();render()});return}
   if(el.dataset.perm){const [rid,area]=el.dataset.perm.split('|'),r=db.roles.find(x=>x.id===rid);const prev=r.perms[area];r.perms[area]=el.value;
     if(area==='users'&&prev==='edit'&&ownerCount()<1){r.perms[area]=prev;toast('Someone has to keep full access to users and roles.');render();return}
-    save();render();toast(`${r.name}: ${AREAS.find(a=>a[0]===area)[1]} set to ${LEVELS.find(l=>l[0]===el.value)[1].toLowerCase()}`);return}
+    const fin=()=>{save();render();toast(`${r.name}: ${AREAS.find(a=>a[0]===area)[1]} set to ${LEVELS.find(l=>l[0]===lv)[1].toLowerCase()}`)},lv=el.value;
+    // full access to users also makes someone an admin in the database, so change that for everyone in the role first
+    if(!CLOUD||area!=='users'||(prev==='edit')===(lv==='edit')){fin();return}
+    r.perms[area]=prev;const us=db.users.filter(u=>u.active&&u.email&&u.roleId===rid),role=lv==='edit'?'admin':'member';busy(`Changing access for ${us.length} ${us.length===1?'person':'people'}…`);
+    (async()=>{const did=[];try{for(const u of us.sort((a,b)=>(a===me())-(b===me()))){try{await cloudFn('members',{action:'role',org_id:cloud.org,email:u.email,role})}catch(e){if(!NO_LOGIN.test(e.message))throw e}did.push(u)}r.perms[area]=lv;busy();fin()}
+      catch(e){for(const u of did)await cloudFn('members',{action:'role',org_id:cloud.org,email:u.email,role:prev==='edit'?'admin':'member'}).catch(()=>{});busy();render();toast(`Not changed. ${e.message}`)}})();return}
   if(el.id==='calcRule'){$('#calcOut').innerHTML=calcPreview(parseFloat($('#calcGal').value),el.value);return}
   if(el.id==='taxPreset'){if(el.value){taxS=JSON.parse(JSON.stringify({...TAX_PRESETS[el.value],tier:taxS?.tier??fac().tier}));render()}return}
   if(el.id==='planDate'){if(el.value)nav('plan',el.value);return}
@@ -5404,7 +5476,6 @@ A.plcPoint=async d=>{if(!plcEdit()){toast(denyMsg());return}
   const kd=$('#f_kind');if(kd)kd.addEventListener('change',()=>{const k=PLC_KIND[kd.value];$('#f_target').innerHTML=optsHtml(plcTargetOpts(kd.value),'');$('#f_unit').value=k.u;$('#f_every_s').value=k.every;$('#f_deadband').value=k.dead})};
 A.plcDelPoint=d=>{if(delArm!==d.id){delArm=d.id;const b=document.querySelector(`[data-act="plcDelPoint"][data-id="${d.id}"]`);if(b)b.textContent='Tap again to remove this signal';setTimeout(()=>{if(delArm===d.id)delArm=null},4000);return}
   delArm=null;plcDelete('plc_points',d.id).then(err=>{closeSheet();render();toast(err||'Signal removed')})};
-A.sensor=d=>A.plcPoint({vessel:d.id});
 A.roundFillLive=()=>{if(!roundS)return;let n=0;fermentRows().forEach(({v})=>{const p=plcFor('vessel',v.id,['temperature'])[0],x=p&&plcNow(p);if(!x||x.stale||x.age>1800)return;
   const cur=roundS.vals[v.id]=roundS.vals[v.id]||{};if(cur.temp==null||cur.temp===''){cur.temp=String(Math.round(x.v*10)/10);n++}});
   render();toast(n?`Filled ${n} temperature${n>1?'s':''} from the probes. Add the Brix, then Save readings.`:'No fresh probe temperatures to fill in.')};

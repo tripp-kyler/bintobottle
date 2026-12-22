@@ -62,7 +62,7 @@ Only owners, admins, or roles with full access to users and roles can change the
 and what the facility makes; the database checks this, not just the app.
 
 Snapshots for recovering from mistakes are kept in `app_state_history`: every hour for 2 days, then
-one a day for 30 days. Photos go to the private `photos` bucket, in a folder per ciderhouse.
+one a day for 30 days, each taken just before a change. To put one back, follow `docs/operations/RESTORE.md`. Photos go to the private `photos` bucket, in a folder per ciderhouse.
 
 ## Setup that only the owner can do
 

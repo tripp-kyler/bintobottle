@@ -34,7 +34,7 @@ Deno.serve(async (req) => {
     const { image, mediaType, vendors = [], varieties = [] } = await req.json();
     if (!image || typeof image !== "string") return json({ error: "No image was sent." }, 400);
     if (image.length > 7_000_000) return json({ error: "That image is too large. Try a smaller photo." }, 413);
-    const list = (a: unknown) => (Array.isArray(a) ? a.map(String).slice(0, 200).join("; ") : "") || "none";
+    const list = (a: unknown) => (Array.isArray(a) ? a.slice(0, 200).map((x) => String(x).slice(0, 100)).join("; ") : "") || "none";
 
     const prompt = `This image is a purchase order, invoice or fruit contract for a craft beverage producer (cider, wine, beer, spirits). Read it and reply with only JSON in this shape:
 {"vendor":{"name":"","contact":"","email":"","phone":"","address":""},"vendorRef":"","date":"YYYY-MM-DD","terms":"","lines":[{"description":"","qty":0,"unit":"","unitPrice":0,"variety":""}]}

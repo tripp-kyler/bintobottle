@@ -36,8 +36,8 @@ You don't have to type everything in again. Export a list from your old system a
 - **Bulk inventory:** each lot goes into its tank or barrel. Finished lots are added as opening inventory on the date you choose, so your first TTB report starts from the right numbers.
 - **Equipment:** presses and mills become machines you can run; everything else becomes equipment you can look after.
 - **Maintenance plans:** "Monthly", "Every 3 months", "500 hours" and "150 tons" are all understood.
-- **Crew:** people come in turned off and as cellar crew. Turn each one on under Users & roles to give them a sign-in. Nobody is made an owner by an import.
+- **Crew:** people come in turned off and as cellar crew. To give someone a sign-in, tap **Edit** next to them under Users & roles, tick **Active** and type a **Temporary password**. Nobody is made an owner by an import.
 
 ## Made a mistake?
 
-At the bottom of the import page, **Earlier imports** lists every import. Tap **Undo this import**, then tap again to confirm. Everything that import added is removed and everything it changed is put back.
+At the bottom of the import page, **Earlier imports** lists every import. Tap **Undo this import**, then tap again to confirm. Everything that import added is removed and everything it changed is put back. Once a lot from an import has been moved, treated or packaged, that import can't be undone.

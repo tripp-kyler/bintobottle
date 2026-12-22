@@ -21,7 +21,7 @@ Everyone signs in with their own email, so the app knows who logged each reading
 
 ![Users & roles lists everyone, their role and their open work orders](shot:users-list)
 
-> **Tip:** Someone leaving? Tap **Edit** next to them and untick **Active**. Their history stays; they can no longer sign in or be assigned work.
+> **Tip:** Someone leaving? Tap **Edit** next to them and untick **Active**. Their history stays; they can no longer sign in or be assigned work. If you see **Not saved**, they still have access: try again when you have signal. To change the email someone signs in with, add them again with the new one and turn the old one off.
 
 ## Pick what each role can do
 
@@ -39,7 +39,7 @@ Each role has a level for every area of the app: **No access**, **View**, **Thei
 
 To make a new role, tap **Add role**, name it, say what it's for, pick an existing role to **Start from**, and tap **Add role**. Then adjust its levels in the table.
 
-> **Important:** Only owners, admins and roles with **Full** access to Users and roles can add people or change roles. The database checks this too, not just the app.
+> **Important:** Only owners, admins and roles with **Full** access to Users and roles can add people or change roles. The database checks this too, not just the app. The other levels decide what people see and can tap in the app; they aren't meant to keep something secret from a person who can sign in.
 
 ## Send work to the right person
 

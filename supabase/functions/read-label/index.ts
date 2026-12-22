@@ -73,7 +73,7 @@ Deno.serve(async (req) => {
     if (!image || typeof image !== "string") return json({ error: "No photo was sent." }, 400);
     if (image.length > 7_000_000) return json({ error: "That photo is too large. Try again a little further away." }, 413);
     const media = ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(mediaType) ? mediaType : "image/jpeg";
-    const list = (a: unknown) => (Array.isArray(a) ? a.map(String).slice(0, 200).join("; ") : "") || "none";
+    const list = (a: unknown) => (Array.isArray(a) ? a.slice(0, 200).map((x) => String(x).slice(0, 100)).join("; ") : "") || "none";
     const code = String(barcode).replace(/\x1d/g, "<GS>").slice(0, 300);
 
     const prompt = `This photo shows the label on a container that a cider, wine, beer or spirits producer just received: a drum, pail, bucket, tote, bag, box or case of fruit purée, juice, concentrate, honey, sugar, yeast, an additive, a cleaning chemical or packaging.
