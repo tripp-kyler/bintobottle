@@ -36,4 +36,4 @@ If you tapped Don't Allow by mistake:
 
 ## No signal in the cellar?
 
-Bin to Bottle keeps a copy of your records on the phone. With no signal you can still look things up and enter readings, bins and work orders. The changes are saved on the phone and sent as soon as the signal comes back. If two people changed the same record while one was offline, the later save wins for that record; everything else from both is kept.
+Bin to Bottle keeps a copy of your records on the phone. With no signal you can still look things up and enter readings, bins and work orders. The changes are saved on the phone and sent as soon as the signal comes back. If two people moved wine in or out of the same tank while one was offline, both moves count. If the result can't be right, such as a tank below zero, a **Check the gallons** task is added to Work orders. For most other records the later save wins; everything else from both is kept.

@@ -53,4 +53,4 @@ On a tank's page:
 - **Log an addition** records anything that went in that wasn't a work order: pick the additive, the **Rate** and **Rate unit**, and tap **Log addition**.
 - **Fermentation complete** records the final **Alcohol (% by volume)**, pH, TA and CO2. The app works out the tax class from them. Tap **Mark as finished cider**.
 
-> **Important:** Record a move when it happens, not at the end of the week. If two people move the same tank from different phones, the later save wins for that tank.
+> **Important:** Record a move when it happens, not at the end of the week. If two people move the same tank from different phones, both moves count. If that leaves a tank below zero, over full or holding two lots, a **Check the gallons** task tells the crew what to measure and fix.

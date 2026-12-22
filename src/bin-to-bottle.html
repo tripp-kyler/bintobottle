@@ -885,8 +885,10 @@ function seed(){
 }
 
 /* ---------- empty starting data (real accounts) ---------- */
+// the lists a new company starts with, all empty
+const EMPTY_LISTS=['blocks','machines','vessels','pos','weighTags','bins','lots','runs','readings','ops','bottlings','sos','bols','schedule','additions','workOrders','photos','quality','labelQueue','voided','assets','pmPlans','packRuns','stock','imports','cellarRuns','juiceIn'];
 function blankDb(name,email){const d=seed(),yy=String(new Date().getFullYear()).slice(2);
-  ['blocks','machines','vessels','pos','weighTags','bins','lots','runs','readings','ops','bottlings','sos','bols','schedule','additions','workOrders','photos','quality','labelQueue','voided','assets','pmPlans','packRuns','stock','imports','cellarRuns','juiceIn'].forEach(k=>d[k]=[]);
+  EMPTY_LISTS.forEach(k=>d[k]=[]);
   const us=d.parties.find(p=>p.id==='OURS');d.parties=[{...us,name:name||'My ciderhouse',bondNo:'',address:'',contact:'',email:email||'',phone:''}];
   const nm=(email||'Owner').split('@')[0].replace(/[._-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
   d.users=[{id:'u1',name:nm,email:email||'',phone:'',roleId:'owner',crew:'',active:true}];d.settings.currentUser='u1';
@@ -908,7 +910,12 @@ function practiceReady(){if(PRACTICE&&db.facility&&!db.facility.configured){db.f
 function hashGo(){const m=location.hash.match(/^#go=([^&]+)/);if(!m)return;const [pg,id,tab]=decodeURIComponent(m[1]).split('/');
   try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}if(PAGES[pg])nav(pg,id||null,tab||null)}
 window.addEventListener('hashchange',()=>{if(db)hashGo()});
-function migrate(){if(!db._belt){if(!db.machines.some(m=>m.type==='belt'))db.machines.push({id:'m4',name:'Continuous belt press',type:'belt',metric:'gallons',galPerTon:150,cycleMin:0,plannedTons:10,capTons:0,ratedTph:8});db._belt=true;save()}
+// Companies set up with a claim code before this was fixed have a record without its empty lists, and with the
+// sample press jobs in the schedule. Put the lists back and take the samples out.
+function repairLists(){let n=0;EMPTY_LISTS.forEach(k=>{if(db[k]===undefined){db[k]=[];n++}});
+  const real=db.schedule.filter(j=>!(/^j[1-7]$/.test(j.id)&&!db.blocks.some(b=>b.id===j.blockId)));if(real.length!==db.schedule.length){db.schedule=real;n++}
+  if(n)save()}
+function migrate(){if(CLOUD)repairLists();if(!db._belt){if(!db.machines.some(m=>m.type==='belt'))db.machines.push({id:'m4',name:'Continuous belt press',type:'belt',metric:'gallons',galPerTon:150,cycleMin:0,plannedTons:10,capTons:0,ratedTph:8});db._belt=true;save()}
   if(!db.schedule){db.schedule=seedSchedule();save()}
   if(!db.settings){db.settings=defaultSettings();save()}
   if(!db._v3){extendV3(db);save()}
@@ -1141,7 +1148,7 @@ function sheet(title,fields,submit,onSubmit,intro=''){
   const first=el.querySelector('input:not([type=checkbox]),select');if(first&&!matchMedia('(pointer:coarse)').matches)first.focus();
 }
 function closeSheet(){$('#sheet').hidden=true;$('#sheet').innerHTML='';sheetHandler=null;curSheet=null;quickStack=[]}
-function cancelSheet(){if(quickStack.length){quickStack.pop().cancel()}else closeSheet()}
+function cancelSheet(){if(quickStack.length){quickStack.pop().cancel()}else{closeSheet();freshen()}}
 function collectRaw(){const o={};sheetFields.forEach(f=>{const el=$('#f_'+f.name);if(!el)return;if(f.type==='checks')o[f.name]=checkedVals(f.name);else if(f.type==='photos')return;else o[f.name]=f.type==='check'?el.checked:el.value});return o}
 const checkedVals=n=>Array.from(document.querySelectorAll(`input[name="f_${n}"]:checked`)).map(e=>e.value);
 function ckCount(n,options,sel){const chosen=sel?options.filter(o=>sel.has(String(o[0]))):null;const vals=chosen||Array.from(document.querySelectorAll(`input[name="f_${n}"]:checked`)).map(e=>({w:+e.dataset.w||0}));const k=vals.length,w=chosen?chosen.reduce((a,o)=>a+(o[3]||0),0):vals.reduce((a,x)=>a+x.w,0);return w?`${k} · ${fmt(w)} lb`:String(k)}
@@ -1429,7 +1436,7 @@ function queueBanner(){const n=(db.labelQueue||[]).length;if(!n)return'';const i
 /* ---------- cloud: Supabase sign-in, shared data, photos ---------- */
 const A_LATE=[];
 const CLOUD=(window.B2B_CONFIG&&window.B2B_CONFIG.supabaseUrl&&window.B2B_CONFIG.supabaseAnonKey)?window.B2B_CONFIG:null;
-let sb=null;const cloud={org:null,orgName:'',email:'',uid:null,meId:null,version:0,base:null,dirty:false,saving:false,timer:null,retry:null,state:'synced',chan:null,pendingDown:false};
+let sb=null;const cloud={org:null,orgName:'',email:'',uid:null,meId:null,version:0,base:null,dirty:false,saving:false,timer:null,retry:null,state:'synced',chan:null,pendingDown:false,stale:false,noCache:false,sent:[],sentKey:''};
 const SUPABASE_JS='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.93.3/dist/umd/supabase.min.js';
 function loadScript(src){return new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=src;sc.onload=res;sc.onerror=()=>rej(new Error('Could not load '+src));document.head.appendChild(sc)})}
 const blobB64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(b)});
@@ -1447,6 +1454,47 @@ const fixedStr=x=>{if(x===null||typeof x!=='object')return JSON.stringify(x);let
 // b comes from cloud.base (never changes); x can be anything
 const same=(b,x)=>{if(b===x)return true;if(b===undefined||x===undefined)return false;const s1=fixedStr(b),s2=JSON.stringify(x);return s1===s2||(!!s1&&!!s2&&s1.length===s2.length&&stable(b)===stable(x))};
 const isRecs=a=>Array.isArray(a)&&a.every(x=>x&&typeof x==='object'&&x.id!=null);
+/* Two people changed the same record. For most records the copy being saved wins. Tanks, runs, lots and work orders
+   are merged field by field: a field only one side changed keeps that change, lists keep what each side added or
+   removed, and a tank's gallons add up both changes, so a move is never undone and gallons are never made or lost.
+   When the sum can't be right (below zero, over the brim, two lots in one tank) the tank is noted in clashes. */
+const MERGED={vessels:1,runs:1,lots:1,workOrders:1};
+let clashes=[];
+function mergeRec(k,b,l,r){
+  if(b===undefined)return k==='workOrders'&&r.status==='done'?r:l; // the same automatic work order made on two devices
+  if(!MERGED[k]||same(b,r))return l;
+  const o={...r};
+  for(const f of new Set([...Object.keys(b),...Object.keys(l),...Object.keys(r)])){const bv=b[f],lv=l[f],rv=r[f];
+    if(same(bv,lv)||(f==='status'&&rv==='done'&&bv!=='done'))continue;
+    if(!same(bv,rv)){
+      if(k==='vessels'&&f==='gal'){o.gal=+((+rv||0)+(+lv||0)-(+bv||0)).toFixed(2);continue}
+      if(Array.isArray(lv)&&Array.isArray(rv)){o[f]=mergeList(Array.isArray(bv)?bv:[],lv,rv);continue}}
+    if(lv===undefined)delete o[f];else o[f]=lv}
+  if(k==='vessels'&&!same(b.gal,l.gal)&&!same(b.gal,r.gal)){
+    if(Math.abs(o.gal)<=0.5){o.gal=0;o.lotId=null;o.needsClean=true} // both moves together emptied it
+    else{if(!o.lotId)o.lotId=l.lotId||r.lotId||b.lotId||null;o.needsClean=false}
+    const why=o.gal<0?'neg':l.lotId&&r.lotId&&l.lotId!==r.lotId?'lots':o.cap&&o.gal>o.cap+0.5?'over':'';if(why)clashes.push({id:o.id,why})}
+  return o}
+function mergeList(b,l,r){
+  const plain=a=>a.every(x=>x&&typeof x==='object'&&x.id==null);
+  if(b.length&&b.length===l.length&&b.length===r.length&&plain(b)&&plain(l)&&plain(r))return r.map((x,i)=>same(b[i],l[i])?x:l[i]); // checklist steps
+  const key=x=>x&&typeof x==='object'&&x.id!=null?'#'+x.id:stable(x),m=a=>new Map(a.map(x=>[key(x),x])),B=m(b),X=m(l),R=m(r);
+  return[...r.filter(x=>X.has(key(x))||!B.has(key(x))).map(x=>{const i=key(x),y=X.get(i);return y===undefined||(B.has(i)&&same(B.get(i),y))?x:y}),...l.filter(x=>!B.has(key(x))&&!R.has(key(x)))]}
+// Put the merged records into the objects already in use, so a form that is open keeps working on live data.
+function adopt(old,now){
+  for(const k in now)if(isRecs(now[k])&&isRecs(old[k])&&now[k]!==old[k]){const m=new Map(old[k].map(x=>[x.id,x]));
+    now[k]=now[k].map(x=>{const y=m.get(x.id);if(!y||y===x)return x;
+      for(const f of Object.keys(y))if(!(f in x))delete y[f];
+      for(const f of Object.keys(x))y[f]=adopt({v:y[f]},{v:x[f]}).v;
+      return y})}
+  return now}
+// Merges that need a person to look: a task for the crew, so it can't be missed.
+function raiseClashes(){const c=clashes;clashes=[];
+  c.forEach(({id,why})=>{const v=V(id);if(!v)return;const l=L(v.lotId),what=why==='neg'?`${v.code} shows ${fmt(v.gal,1)} gal because two people moved from it at about the same time. Measure the tanks, then transfer the extra gallons back to ${v.code}.`
+      :why==='lots'?`Two people used ${v.code} for different lots at about the same time. It now shows ${fmt(v.gal,1)} gal of ${l?l.code:'one lot'}. Check what is really in it.`
+      :`${v.code} shows ${fmt(v.gal,1)} gal but holds ${fmt(v.cap)}, because two people filled it at about the same time. Measure it and check both moves.`;
+    newWO({type:'other',title:`Check the gallons in ${v.code}`,vesselIds:[v.id],lotId:v.lotId||null,due:today(),dueTime:'',notes:what,source:'Two people changed this tank at once',key:`clash:${v.id}:${cloud.version}`});
+    cloud.dirty=true;toast(`Check ${v.code}: two people changed it at once. A task was added.`)})}
 function merge3(base,local,remote){
   const out={...remote};
   for(const k of new Set([...Object.keys(local||{}),...Object.keys(remote||{})])){
@@ -1456,7 +1504,7 @@ function merge3(base,local,remote){
     if(isRecs(l)&&isRecs(r)){
       const bm=new Map((isRecs(b)?b:[]).map(x=>[x.id,x])),lm=new Map(l.map(x=>[x.id,x])),res=[],seen=new Set();
       r.forEach(x=>{seen.add(x.id);const lx=lm.get(x.id),bx=bm.get(x.id);
-        if(lx)res.push(bx!==undefined&&same(bx,lx)?x:lx);   // both have it: local wins only if local changed it
+        if(lx)res.push(bx!==undefined&&same(bx,lx)?x:mergeRec(k,bx,lx,x)); // both have it: ours counts only if we changed it
         else if(bx===undefined||!same(bx,x))res.push(x)});  // added remotely, or deleted here but changed there
       l.forEach(x=>{if(!seen.has(x.id)&&!bm.has(x.id))res.push(x)}); // added here
       out[k]=res;continue}
@@ -1478,7 +1526,7 @@ function makePatch(base,cur){
       const bm=new Map((b||[]).map(x=>[x.id,x])),ids=new Set();
       const up=c.filter(x=>{ids.add(x.id);const bx=bm.get(x.id);return bx===undefined||!same(bx,x)});
       const del=(b||[]).filter(x=>!ids.has(x.id)).map(x=>x.id);
-      if(up.length){p.up[k]=up;n+=up.length}if(del.length){p.del[k]=del;n+=del.length}continue}
+      if(up.length||b===undefined){p.up[k]=up;n+=up.length||1}if(del.length){p.del[k]=del;n+=del.length}continue}
     if(c&&b&&typeof c==='object'&&typeof b==='object'&&!Array.isArray(c)&&!Array.isArray(b)){
       for(const x of new Set([...Object.keys(b),...Object.keys(c)])){
         if(c[x]===undefined){if(b[x]!==undefined){p.unset.push([k,x]);n++}}else if(!same(b[x],c[x])){p.set.push([[k,x],c[x]]);n++}}continue}
@@ -1496,46 +1544,64 @@ function applyPatch(d,p){d={...d};
   Object.entries(p.del||{}).forEach(([k,ids])=>{if(Array.isArray(d[k])){const s=new Set(ids.map(String));d[k]=d[k].filter(x=>!s.has(String(x.id)))}});
   if(p.max&&Object.keys(p.max).length){d.next={...(d.next||{})};for(const k in p.max)d.next[k]=Math.max(+d.next[k]||0,+p.max[k]||0)}
   return d}
-function setSync(st){cloud.state=st;const el=$('#syncState');if(el){el.className='sync '+st;el.textContent=st==='saving'?'Saving…':st==='offline'?'Offline · saved on this device, will sync':'All changes saved'}}
+function setSync(st){cloud.state=st;const el=$('#syncState');if(el){el.className='sync '+st;el.textContent=st==='saving'?'Saving…':st==='offline'?(cloud.noCache?'Offline · not saved on this device. Keep the app open until it syncs':'Offline · saved on this device, will sync'):'All changes saved'}}
 function cloudFootRender(){const f=$('#cloudFoot');if(!f)return;['demoTag','demoNote'].forEach(id=>{const e=$('#'+id);if(e)e.hidden=true});f.hidden=false;
   if(!f.dataset.ready){f.dataset.ready=1;f.innerHTML=`<span class="org" id="orgName"></span><span class="sync" id="syncState"></span><button class="btn sm ghost" data-act="signOut" style="justify-self:start">Sign out</button>`}
   $('#orgName').textContent=cloud.orgName;setSync(cloud.state);
   if(cloud.pendingDown&&!editingNow()){cloud.pendingDown=false;syncDown()}}
 const cacheKey=()=>STORE+'-cloud-'+cloud.org;
 // this device's copy, so the app opens offline and only fetches what changed since last time
-function writeCache(now){clearTimeout(writeCache.t);const w=()=>{if(!cloud.org)return;try{localStorage.setItem(cacheKey(),JSON.stringify({db,base:cloud.base,version:cloud.version,dirty:cloud.dirty,orgName:cloud.orgName,meId:cloud.meId}))}catch(e){}};if(now)w();else writeCache.t=setTimeout(w,400)}
+// (if it doesn't fit, the older copy goes too: its edits may have been saved already and must not be sent again)
+function writeCache(now){clearTimeout(writeCache.t);writeCache.t=null;const w=()=>{writeCache.t=null;if(!cloud.org)return;try{localStorage.setItem(cacheKey(),JSON.stringify({db,base:cloud.base,version:cloud.version,dirty:cloud.dirty,orgName:cloud.orgName,meId:cloud.meId}));cloud.noCache=false}catch(e){cloud.noCache=true;try{localStorage.removeItem(cacheKey())}catch(e){}}};if(now)w();else writeCache.t=setTimeout(w,400)}
+// Ids of the saves sent from this version whose answer hasn't arrived. If one of them turns up in the change feed it
+// did land, and its edits are not counted a second time. Kept across a reload; no use once the version has moved on.
+const sentStore=()=>STORE+'-sent-'+cloud.org;
+function markSent(id){if(!cloud.sent.includes(id))cloud.sent.push(id);try{localStorage.setItem(sentStore(),JSON.stringify({v:cloud.version,ids:cloud.sent}))}catch(e){}}
+function loadSent(v){try{const s=JSON.parse(localStorage.getItem(sentStore())||'null');return s&&s.v===v?s.ids:[]}catch(e){return[]}}
 const readCache=k=>{try{return JSON.parse(localStorage.getItem(k||cacheKey())||'null')}catch(e){return null}};
-const editingNow=()=>!$('#sheet').hidden||(typeof scanS!=='undefined'&&!!scanS)||['soedit','poedit','blend','import'].includes(view.page)||(view.page==='cellar'&&view.tab==='round'&&typeof roundS!=='undefined'&&!!roundS&&Object.keys(roundS.vals).length>0);
-function queuePush(){cloud.dirty=true;setSync('saving');clearTimeout(cloud.timer);cloud.timer=setTimeout(pushNow,700)}
+const formOpen=()=>!$('#sheet').hidden||(typeof scanS!=='undefined'&&!!scanS);
+const editingNow=()=>['soedit','poedit','blend','import'].includes(view.page)||(view.page==='cellar'&&view.tab==='round'&&typeof roundS!=='undefined'&&!!roundS&&Object.keys(roundS.vals).length>0);
+function queuePush(ms){cloud.dirty=true;setSync('saving');clearTimeout(cloud.timer);cloud.timer=setTimeout(pushNow,ms||700)}
+// data arrived while a form or the scanner was open: redraw the page behind it once that closes
+function freshen(){if(cloud.stale&&!formOpen()&&db)render()}
 // The server's record at version `target` or later: replayed from the change feed when this device is close
 // behind, or downloaded whole when changes are missing (pruned, or saved by an older copy of the app).
 async function fetchServer(target){
   const {data,error}=await sb.from('app_state_changes').select('version,patch').eq('org_id',cloud.org).gt('version',cloud.version).order('version').limit(1000);
+  const ours=rows=>rows.filter(r=>r.patch&&cloud.sent.includes(r.patch.id)).map(r=>r.patch);
   if(!error&&data&&data.length<1000){let b=cloud.base,v=cloud.version,ok=true;
     for(const row of data){if(row.version!==v+1){ok=false;break}b=applyPatch(b,row.patch);v=row.version}
-    if(ok&&v>=target)return{base:b,version:v}}
+    if(ok&&v>=target)return{base:b,version:v,mine:ours(data)}}
   const {data:row,error:e2}=await sb.from('app_state').select('data,version').eq('org_id',cloud.org).single();if(e2)throw e2;
-  return{base:row.data,version:row.version};
+  let mine=[];if(cloud.sent.length){const {data:m,error:e3}=await sb.from('app_state_changes').select('version,patch').eq('org_id',cloud.org).in('patch->>id',cloud.sent.slice(-100)).lte('version',row.version).order('version');if(e3)throw e3;mine=ours(m)}
+  return{base:row.data,version:row.version,mine};
 }
+// Bring in everyone else's changes on top of the copy both sides started from, plus any save of ours that landed.
+function mergeIn(base,local,srv){clashes=[];return merge3((srv.mine||[]).reduce((b,p)=>applyPatch(b,p),base),local,srv.base)}
 async function catchUp(target){
   const v0=cloud.version,r=await fetchServer(target);
   if(cloud.version!==v0||r.version<=v0)return false;
-  db=merge3(cloud.base,db,r.base);cloud.base=clone(r.base);cloud.version=r.version;migrate();return true;
+  db=adopt(db,mergeIn(cloud.base,db,r));cloud.base=clone(r.base);cloud.version=r.version;cloud.sent=[];GEN++;migrate();raiseClashes();return true;
 }
 async function pushNow(){
   if(!cloud.org)return;if(cloud.saving||cloud.pulling){cloud.again=true;return}
   clearTimeout(cloud.timer);clearTimeout(cloud.retry);
   const snap=clone(db),p=makePatch(cloud.base,snap);
   if(!p){cloud.dirty=false;writeCache(true);setSync('synced');return}
+  if(navigator.onLine===false){setSync('offline');cloud.retry=setTimeout(pushNow,10000);return}
+  // The server refuses (-1) a save made from an older version than it has; we merge first and send again. The id
+  // tells us afterwards whether a save whose answer got lost had landed.
+  const key=JSON.stringify(p);p.id=key===cloud.sentKey&&cloud.sent.length?cloud.sent[cloud.sent.length-1]:uid('sv');cloud.sentKey=key;p.base=cloud.version;
+  if(writeCache.t)writeCache(true);markSent(p.id);
   cloud.saving=true;setSync('saving');
   try{const {data:v,error}=await sb.rpc('apply_patch',{p_org:cloud.org,p_patch:p});if(error)throw error;
     let merged=false;
-    if(v===cloud.version+1){cloud.base=applyPatch(cloud.base,p);cloud.version=v}
-    else merged=await catchUp(v); // someone else saved in between: fetch their changes (ours come back too) and merge
+    if(v===cloud.version+1){cloud.base=applyPatch(cloud.base,p);cloud.version=v;cloud.sent=[]}
+    else{merged=await catchUp(v<0?cloud.version+1:v);if(!merged)throw new Error('Could not catch up')} // someone else saved first
     cloud.saving=false;cloud.dirty=!!makePatch(cloud.base,db);writeCache(true);setSync(cloud.dirty?'saving':'synced');
-    if(cloud.chan)cloud.chan.send({type:'broadcast',event:'saved',payload:{v:cloud.version}});
+    if(cloud.chan&&v>0)cloud.chan.send({type:'broadcast',event:'saved',payload:{v:cloud.version}});
     if(merged)render();
-    if(cloud.again||cloud.dirty){cloud.again=false;queuePush()}
+    if(cloud.again||cloud.dirty){cloud.again=false;queuePush(v<0?50+Math.random()*250:0)}
     if(cloud.pendingPull){cloud.pendingPull=false;syncDown()}
   }catch(e){cloud.saving=false;
     if(/B2B_PEOPLE/.test(String(e&&e.message||''))){ // only owners and admins can change people: undo those edits and save the rest
@@ -1548,7 +1614,7 @@ async function syncDown(target){
   if(editingNow()){cloud.pendingDown=true;return}
   cloud.pulling=true;
   try{if(target==null){const {data:row,error}=await sb.from('app_state').select('version').eq('org_id',cloud.org).single();if(error)throw error;target=row.version}
-    if(target>cloud.version&&await catchUp(target)){writeCache(true);render()}}
+    if(target>cloud.version&&await catchUp(target)){writeCache(true);if(formOpen())cloud.stale=true;else render()}}
   catch(e){}
   cloud.pulling=false;
   if(cloud.dirty||cloud.again){cloud.again=false;queuePush()}
@@ -1585,7 +1651,7 @@ async function afterLogin(user){
   cloud.uid=user.id;cloud.email=user.email;gate('<p class="muted">Opening your ciderhouse…</p>');
   let mem=null;
   try{const {data,error}=await sb.from('org_members').select('org_id,role,orgs(name)').eq('user_id',user.id);if(error)throw error;mem=data}
-  catch(e){const k=Object.keys(localStorage).find(k=>k.startsWith(STORE+'-cloud-'));const c=k&&readCache(k);if(c&&c.db){cloud.org=k.slice((STORE+'-cloud-').length);Object.assign(cloud,{base:c.base,version:c.version,dirty:c.dirty,orgName:c.orgName||'',meId:c.meId});db=c.db;migrate();finishBoot('offline');return}
+  catch(e){const k=Object.keys(localStorage).find(k=>k.startsWith(STORE+'-cloud-'));const c=k&&readCache(k);if(c&&c.db){cloud.org=k.slice((STORE+'-cloud-').length);Object.assign(cloud,{sent:loadSent(c.version),base:c.base,version:c.version,dirty:c.dirty,orgName:c.orgName||'',meId:c.meId});db=c.db;migrate();finishBoot('offline');return}
     gate(`<div class="gate-err">Couldn't reach the database: ${esc(e.message||e)}</div><button class="btn" onclick="location.reload()">Try again</button>`);return}
   if(!mem.length){ // first person in: set up the ciderhouse
     gate(`<p>Welcome. Name your ciderhouse to finish setting up. You'll be its owner.</p><form id="orgForm"><label class="field"><span>Business name</span><input id="org_name" required placeholder="e.g. Hood River Cider Co."></label><div class="gate-err" id="gateErr"></div><button class="btn primary" type="submit">Create</button></form><p class="small muted">Joining someone else's ciderhouse? Ask its owner to add ${esc(user.email)} on the Users page, then sign in again.</p><button class="btn ghost" data-act="signOut">Sign out</button>`);
@@ -1596,20 +1662,20 @@ async function afterLogin(user){
   const m=mem[0];cloud.org=m.org_id;cloud.orgName=m.orgs?.name||'';
   // start from this device's copy and fetch only what changed since; download everything the first time
   const c=readCache();let srv;
-  try{if(c&&c.base&&c.version&&Object.keys(c.base).length){cloud.base=c.base;cloud.version=c.version;
+  try{if(c&&c.base&&c.version&&Object.keys(c.base).length){cloud.base=c.base;cloud.version=c.version;cloud.sent=loadSent(c.version);
       const {data:vr,error:ev}=await sb.from('app_state').select('version').eq('org_id',cloud.org).single();if(ev)throw ev;
       srv=vr.version===c.version?{base:c.base,version:c.version}:await fetchServer(vr.version)}
     else{const {data:row,error}=await sb.from('app_state').select('data,version').eq('org_id',cloud.org).single();if(error)throw error;srv={base:row.data,version:row.version}}}
-  catch(error){if(c&&c.db){Object.assign(cloud,{base:c.base,version:c.version,dirty:c.dirty,meId:c.meId});db=c.db;migrate();finishBoot('offline');return}gate(`<div class="gate-err">${esc(error.message||error)}</div>`);return}
+  catch(error){if(c&&c.db){Object.assign(cloud,{sent:loadSent(c.version),base:c.base,version:c.version,dirty:c.dirty,meId:c.meId});db=c.db;migrate();finishBoot('offline');return}gate(`<div class="gate-err">${esc(error.message||error)}</div>`);return}
   if(!srv.base||!Object.keys(srv.base).length){db=blankDb(cloud.orgName,user.email);cloud.version=srv.version;cloud.base={}}
-  else{cloud.base=clone(srv.base);cloud.version=srv.version;
+  else{if(srv.version!==cloud.version)cloud.sent=[];cloud.base=clone(srv.base);cloud.version=srv.version;clashes=[];
     // offline edits from last time on this device win over what they changed; everything else comes from the server
-    if(c&&c.dirty&&c.db&&c.base){db=merge3(c.base,c.db,srv.base);cloud.dirty=true}else db=clone(srv.base);
+    if(c&&c.dirty&&c.db&&c.base){db=mergeIn(c.base,c.db,srv);cloud.dirty=true}else db=clone(srv.base);
     migrate()}
   let u=db.users.find(x=>(x.email||'').toLowerCase()===user.email.toLowerCase());
   if(!u&&m.role==='owner'){u={id:uid('u'),name:user.email.split('@')[0],email:user.email,phone:'',roleId:'owner',crew:'',active:true};db.users.push(u);cloud.dirty=true}
   if(!u||u.active===false){gate(`<p>${esc(user.email)} isn't set up as a user in ${esc(cloud.orgName)} yet${u?' (the account is turned off)':''}. Ask the owner to add you on the Users page.</p><button class="btn" data-act="signOut">Sign out</button>`);return}
-  cloud.meId=u.id;finishBoot();
+  cloud.meId=u.id;raiseClashes();finishBoot();
 }
 function finishBoot(st){
   $('#gate').hidden=true;$('#gate').innerHTML='';cloud.state=st||'synced';
@@ -1852,7 +1918,7 @@ function renderNav(){
   $('#wineryName').textContent=[P('OURS').name,Object.values(fac().permits||{}).filter(Boolean).join(' · ')||P('OURS').bondNo].filter(Boolean).join(' · ');
 }
 function render(){
-  GEN++;planCache=null;try{syncPlanWOs()}catch(e){console.error(e)}try{syncMaintWOs()}catch(e){console.error(e)}
+  GEN++;cloud.stale=false;planCache=null;try{syncPlanWOs()}catch(e){console.error(e)}try{syncMaintWOs()}catch(e){console.error(e)}
   const onb=db.facility&&!db.facility.configured;document.body.classList.toggle('onb',!!onb);
   if(onb){$('#main').innerHTML=PAGES.onboard();return}
   renderNav();
@@ -3674,7 +3740,7 @@ const SCAN_FORMATS=['qr_code','code_128','data_matrix','ean_13','ean_8','upc_a',
 function beep(ok=true){try{const a=beep.ctx||(beep.ctx=new(window.AudioContext||window.webkitAudioContext)()),o=a.createOscillator(),g=a.createGain();o.frequency.value=ok?1320:330;g.gain.value=.08;o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+(ok?.09:.25))}catch(e){}
   try{navigator.vibrate&&navigator.vibrate(ok?40:[60,40,60])}catch(e){}}
 function scanMsg(t,ok){const m=scanS&&scanS.el.querySelector('.msg');if(!m)return;const d=document.createElement('div');d.className=ok===false?'bad':ok?'ok':'';d.textContent=t;m.prepend(d);while(m.children.length>3)m.lastChild.remove()}
-function closeScanner(){const s=scanS;if(!s)return;scanS=null;s.stop=true;try{s.stream&&s.stream.getTracks().forEach(t=>t.stop())}catch(e){}s.el.remove();if(s.o.onClose)s.o.onClose()}
+function closeScanner(){const s=scanS;if(!s)return;scanS=null;s.stop=true;try{s.stream&&s.stream.getTracks().forEach(t=>t.stop())}catch(e){}s.el.remove();if(s.o.onClose)s.o.onClose();freshen()}
 async function openScanner(o){
   closeScanner();
   const el=document.createElement('div');el.id='scanner';el.setAttribute('role','dialog');el.setAttribute('aria-label',o.title);
@@ -4188,7 +4254,7 @@ A.logReading=d=>{
 };
 // gallons leave v, some reach to (the same tank for a loop back), the rest is lost; losses on finished product go to TTB
 function moveLot(v,to,l,gal,loss,date,note,ref){const same_=to.id===v.id;
-  v.gal=+(v.gal-(same_?0:gal)-loss).toFixed(2);if(!same_){to.lotId=l.id;to.gal=+(to.gal+gal).toFixed(2);to.needsClean=false}
+  v.gal=+(v.gal-(same_?0:gal)-loss).toFixed(2);if(!same_){to.lotId=l.id;const below=to.gal<0;to.gal=+(to.gal+gal).toFixed(2);to.needsClean=false;if(below&&Math.abs(to.gal)<=0.5)emptyVessel(to,'Gallons put right')}
   if(v.gal<=0.5)emptyVessel(v,same_?`Emptied by ${ref}`:`Emptied by transfer to ${to.code}`);
   if(loss>0&&isWine(l))db.ops.push({id:uid('op'),date,kind:'loss',lotId:l.id,gal:loss,ref:ref||`${v.code}→${to.code}`,note})}
 A.transfer=d=>{
@@ -4196,6 +4262,8 @@ A.transfer=d=>{
   sheet(`Transfer from ${v.code}`,[{name:'to',label:'To vessel',type:'select',options:db.vessels.filter(x=>x.id!==v.id&&!isBarrel(x)&&(!x.lotId||x.lotId===l.id)).map(x=>[x.id,`${x.code} · ${x.lotId?fmt(x.gal)+' gal of '+l.code:x.needsClean?'empty, needs cleaning':'empty'} · ${fmt(x.cap)} gal`]),value:d.to||'',full:true,add:['tank']},
    {name:'gal',label:'Gallons moved',type:'number',value:Math.min(v.gal,+d.gal||v.gal)},{name:'loss',label:'Gallons lost (lees, hoses)',type:'number',value:0},{name:'date',label:'Date',type:'date',value:today()}],'Transfer',x=>{
     const to=V(x.to);if(!to)return'Pick a vessel to move into.';
+    if(v.lotId!==l.id)return`${v.code} no longer holds ${l.code}. Someone changed it while this form was open. Close it and look at the tank.`;
+    if(to.lotId&&to.lotId!==l.id)return`${to.code} now holds another lot. Pick a different vessel.`;
     if(!x.gal||x.gal<=0)return'Enter the gallons moved.';
     const loss=x.loss||0;if(x.gal+loss>v.gal+0.01)return`${v.code} only has ${fmt(v.gal,1)} gal.`;
     if(to.gal+x.gal>to.cap)return`${to.code} would overfill (${fmt(to.cap)} gal capacity).`;
