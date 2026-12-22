@@ -6,7 +6,7 @@ order: 10
 minutes: 10
 summary: Claim {{company}}'s Bin to Bottle with your claim code, tell it what you make, and get the basics in place before the crew starts.
 practice: setup
-checks: page:setup page:onboard act:obNext act:obFinish act:obFinishImport act:editFacility act:editParty act:backupJson
+checks: page:setup page:onboard act:obNext act:obFinish act:obFinishImport act:editFacility act:obPress act:editPressing act:editParty act:backupJson
 ---
 Your Bin to Bottle is yours alone: its own database, its own sign-ins and its own storage, kept apart from every other company. You are its first user and its owner.
 
@@ -25,10 +25,12 @@ The first screens ask what {{company}} makes, so the app shows the right station
 
 1. Tap every kind of product you make: cidery, winery, meadery, brewery, hard seltzer, distillery. Then tap **Continue**.
    ![Pick everything you make](shot:onboard-types)
-2. Enter your business name, your permit numbers (bonded winery, brewer's notice, DSP) and your small-producer tax tier. Tap **Continue**.
-3. Check the summary of what you'll see and which TTB reports you'll get. If you're moving over from vintrace, Fiix, Redzone or a spreadsheet, tap **Finish and import my data**. Otherwise tap **Open Bin to Bottle**.
+2. A cidery or winery is also asked **Do you press your own fruit?** Pick **No, juice comes in pressed** if you buy juice or have it pressed elsewhere. Receiving, bins and press runs are then left out, and juice goes straight to tank with **Start run → Juice arrival**.
+   ![Say whether you press your own fruit](shot:onboard-press)
+3. Enter your business name, your permit numbers (bonded winery, brewer's notice, DSP) and your small-producer tax tier. Tap **Continue**.
+4. Check the summary of what you'll see and which TTB reports you'll get. If you're moving over from vintrace, Fiix, Redzone or a spreadsheet, tap **Finish and import my data**. Otherwise tap **Open Bin to Bottle**.
 
-You can change all of this later under **Setup → Change what you make**.
+You can change all of this later under **Setup → Change what you make**. To switch pressing on or off by itself, tap **Change** next to **Presses its own fruit**. Nothing already recorded is deleted either way.
 
 ## Your first hour
 

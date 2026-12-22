@@ -20,7 +20,7 @@ Bin to Bottle keeps every bin, tank, barrel, work order and TTB record for {{com
 
 ## The Today screen
 
-Today is where the app opens. It shows what needs attention right now: bins waiting on the pad, press runs going, work orders due, the packaging line, and every tank that is fermenting.
+Today is where the app opens. It shows what needs attention right now: bins waiting on the pad, runs going, work orders due, the packaging line, and every tank that is fermenting.
 
 ![Today shows bins on the pad, runs going, work orders due and the fermentation board](shot:today)
 
@@ -28,7 +28,7 @@ Tap anything on it, a run, a tank, a work order, to open it.
 
 ## The menu
 
-The menu starts with **Today**, the **Schedule** and **Work orders**, then the stations in the order fruit moves through the ciderhouse: **Receiving**, **Press runs**, **Cellar** and **Packaging**. After those come **Orders**, **Growers & clients**, **TTB reports**, **Equipment**, **Stock**, **Setup**, **Users & roles** and **Help**. On a phone the menu is the strip across the top; swipe it sideways to see the rest.
+The menu starts with **Today**, the **Schedule** and **Work orders**, then the stations in the order fruit moves through the ciderhouse: **Receiving** (where fruit is pressed), **Runs**, **Cellar** and **Packaging**. After those come **Orders**, **Growers & clients**, **TTB reports**, **Equipment**, **Stock**, **Setup**, **Users & roles** and **Help**. On a phone the menu is the strip across the top; swipe it sideways to see the rest.
 
 ![On a phone, the menu is the strip under the name; swipe it to see more](shot:nav-menu)
 

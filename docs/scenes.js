@@ -25,6 +25,7 @@ module.exports = {
 
   // owners
   'onboard-types': async s => { await s.act('editFacility'); await s.hl('.types', { block: 'start' }); },
+  'onboard-press': async s => { await s.act('editFacility'); await s.hl('.onb-press .types', { block: 'center' }); },
   'setup-page': async s => { await s.go('setup'); },
   'import-match': async s => {
     await s.go('import');
@@ -59,6 +60,12 @@ module.exports = {
   'run-loading': async s => {
     await s.go('runs'); await s.act('newRun'); await s.page.selectOption('#f_machineId', 'm2'); await submit(s);
     await s.page.waitForSelector('[data-act="pickBins"]'); await s.hl('[data-act="scan"].btn, [data-act="pickBins"]');
+  },
+  'start-run-menu': async s => { await s.go('today'); await s.page.click('.startmenu summary'); await s.run(() => scrollTo(0, 0)); },
+  'juice-arrival': async s => {
+    await s.go('today'); await s.act('juiceIn');
+    await s.page.selectOption('#f_partyId', { index: 1 }); await s.fill('#f_product', 'Dabinett juice'); await s.fill('#f_gal', 850);
+    await s.hl('#f_product');
   },
   'run-pressing': async s => { await s.go('run', 'pr4'); await s.hl('[data-act="logFraction"]'); await s.run(() => scrollTo(0, 0)); },
   readings: async s => {

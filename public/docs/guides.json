@@ -108,6 +108,15 @@
   "order": 40
  },
  {
+  "id": "juice-and-cellar-runs",
+  "title": "Juice arrivals, transfers, crossflow and centrifuge",
+  "role": "crew",
+  "minutes": 7,
+  "summary": "Use Start run to bring in juice that's already pressed, and to time transfers, crossflow, centrifuge and filter runs so gallons, losses and machine hours stay right.",
+  "practice": "runs",
+  "order": 45
+ },
+ {
   "id": "cellar-moves",
   "title": "Move cider in the cellar",
   "role": "crew",
