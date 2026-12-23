@@ -44,7 +44,7 @@ const RASP = additive('Rasp', 'Fruit or fruit juice (not apple or pear)');
 const tests = {
   async 'juice to shipment balances'() {
     await setup(); await ok('juiceIn', {}, { partyId: 've', product: 'Dabinett juice', gal: 2000, vesselId: 'T-01', brix: 12, date: '2026-10-02' });
-    assert.match(await ev(`view={page:'ttb',id:null,tab:'2026-10'};wineReport()`), /Apples juice<\/td><td class="r num">2,000 gal[\s\S]*Not finished at the end/);
+    assert.match(await ev(`view={page:'ttb',id:null,tab:'2026-10'};wineReport()`), /Apple juice<\/td><td class="r num">2,000 gal[\s\S]*Not finished at the end/);
     await ok('complete', { id: 'T-01' }, { date: '2026-10-20', abv: 6.5 }); near(await line('produced', 'f'), 2000);
     await ok('transfer', { id: 'T-01' }, { to: 'T-02', gal: 1900, loss: 50, date: '2026-11-03' }); await pack('T-02', 400, 'DB', '2026-11-10', { loss: 10 });
     assert.equal(await ship('DB', 100, '2026-12-01'), ''); await balanced(); near(await line('begin', 'f', '2026-12'), 2000 - 50 - 900 - 10); near(await line('b_taxpaid', 'f', '2026-12', 'OURS', 'B'), 225) },
@@ -71,6 +71,20 @@ const tests = {
     for (const [want, ...a] of [['f', 6.5, 0.5], ['d', 6.5, 0.7], ['a', 6.5, 0.3, ['Rasp']], ['d', 6.5, 0.5, ['Rasp']], ['d', 9, 0.5], ['a', 9, 0.3], ['d', 12, 0.5, [], { kind: 'wine', base: 'grape' }], ['a', 7, 0.5, [], { kind: 'wine', base: 'grape' }], ['a', 7, 0.5, [], { kind: 'mead', base: 'honey' }], ['d', 7, 0.7, [], { kind: 'mead', base: 'honey' }], ['a', 6.5, null, ['Lime flavor']], ['f', 6.5, null, ['Vanilla flavor']], ['b', 17, null]]) assert.equal(await c(...a), want, JSON.stringify(a));
     const cat = (n, k = 'purée') => ev(`additiveForStock({product:'${n}',cat:'${k}',unit:'gal'}).cat`);
     assert.match(await cat('Dabinett juice', 'juice'), /^Apple/); assert.match(await cat('Apple raspberry purée'), /^Fruit/); assert.match(await cat('Natural raspberry flavor', 'flavor'), /^Flavor/); assert.match(await cat('Mystery juice', 'juice'), /^Fruit/) },
+  async 'every fruit makes it wine, and ginger does not'() {
+    const F = 'Fruit or fruit juice (not apple or pear)', FL = 'Flavor containing alcohol';
+    await setup(RASP + additive('Fresh ginger juice', F) + additive('Natural ginger flavor (contains alcohol)', FL) + additive('Raspberry ginger purée', F) + additive('Dragonfruit ginger juice', F) + additive('Mystery ginger flavor', FL));
+    const c = a => ev(`classify({kind:'cider',base:'apple',abv:6.5,co2:null,tier:1,gal:1000,adds:[{additive:${JSON.stringify(a)},amount:0.1,amountUnit:'gal'}]}).col`);
+    for (const [a, want] of [['Rasp', 'a'], ['Fresh ginger juice', 'f'], ['Natural ginger flavor (contains alcohol)', 'f'], ['Raspberry ginger purée', 'a'], ['Dragonfruit ginger juice', 'a'], ['Mystery ginger flavor', 'a']]) assert.equal(await c(a), want, a);
+    const cat = (n, k) => ev(`additiveForStock({product:'${n}',cat:'${k}',unit:'gal'}).cat`); assert.equal(await cat('Ginger purée', 'purée'), 'Spice or botanical'); assert.equal(await cat('Organic ginger root concentrate', 'concentrate'), 'Spice or botanical'); assert.match(await cat('Pineapple ginger purée', 'purée'), /^Fruit/) },
+  async 'a blend with a fruit-based lot is wine whichever lot comes first'() {
+    for (const [x, y] of [['T-01', 'T-02'], ['T-02', 'T-01']]) { await setup(); await finished('l1', 'T-01', 900); await finished('l2', 'T-02', 100, '2026-10-10', {}, { base: 'fruit' });
+      await act('newBlend'); await ev(`Object.assign(draft,{date:'2026-11-04',lines:[{vesselId:'${x}',gal:${x === 'T-01' ? 900 : 100}},{vesselId:'${y}',gal:${y === 'T-01' ? 900 : 100}}],dest:'T-03',code:'B'});A.saveBlend()`); near(await line('endA', 'a', '2026-11'), 1000, x); near(await line('endA', 'f', '2026-11'), 0); await balanced() } },
+  async 'bought juice with another fruit in its name is questioned once'() {
+    await setup(); const v = { partyId: 've', product: 'Raspberry apple juice', gal: 100, vesselId: 'T-01', brix: 12, date: '2026-10-02' }; await act('juiceIn'); assert.match(await submit(v), /choose Other fruit/); assert.equal(await submit({ base: 'fruit' }), ''); assert.equal(await ev('db.lots[0].base'), 'fruit');
+    await act('juiceIn'); assert.match(await submit({ ...v, product: 'Winter Banana juice', vesselId: 'T-02' }), /tap Receive juice again/); assert.equal(await submit(), ''); assert.equal(await ev('db.lots[1].base'), 'apple'); await ok('juiceIn', {}, { ...v, product: 'Dabinett juice', vesselId: 'T-03' }) },
+  async 'ingredients logged into a tank are listed for Part IV'() {
+    await setup(RASP); await finished('l1', 'T-01', 1000); await ok('addAddition', { id: 'T-01' }, { additive: 'Rasp', rate: 8, unit: 'pct_vol', date: '2026-11-05' }); assert.deepEqual(await ev(`materials('OURS','2026-11-01','2026-12-01').rows`), [['Rasp (logged into a tank)', 80, 'gal']]); assert.deepEqual(await ev(`materials('OURS','2026-10-01','2026-11-01').rows`), []) },
   async 'additions can be taken back with their gallons and stock'() {
     await setup(`db.stock.push({id:'st1',tag:'S-1',product:'Dabinett juice',cat:'juice',unit:'gal',qty:50,left:50,container:'drum',status:'ok',received:'2026-10-01',use:[]})`); await finished('l1', 'T-01', 1000);
     await ok('useStock', { id: 'st1', v: 'T-01' }, { amt: 50, addGal: 50, date: '2026-11-01' }); near(await gal('T-01'), 1050); near(await line('added', 'f', '2026-11'), 1050); near(await line('sweetUsed', 'f', '2026-11'), 1000); await balanced();

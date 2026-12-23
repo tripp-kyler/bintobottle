@@ -24,7 +24,7 @@ Bin to Bottle fills in your TTB operations report from what the crew records eve
 - **Activity this period** lists every entry behind the numbers, with the lot and a link to the run, transfer or packaging that made it. If a number looks wrong, the cause is in this list.
 - The report starts from your opening inventory. If you imported bulk inventory, check its date is the first day of the first month you're reporting. For cases and kegs you already had, use **Add goods you already have** under Packaging.
 
-- **Parts IV and VII** lists the fruit, juice, sugar and honey that came in, and what was still fermenting at the end of the period.
+- **Parts IV and VII** lists the fruit, juice, sugar and honey that came in or were logged straight into a tank, and what was still fermenting at the end of the period.
 
 > **Important:** A wrong report almost always comes from a move that wasn't recorded: a transfer, a loss, a dump. Record what's missing, with the day it happened, and the report updates itself.
 
@@ -43,4 +43,4 @@ When you've sent it, tap **Mark as filed**. After that nothing can be dated in t
 
 ## Check a tax class before you make it
 
-The **Tax class check** tab tells you which tax class a recipe falls in: alcohol, carbonation, fruit, and what knocks a cider out of the hard cider class. On a lot's page, **Try changes in the tax check** opens it with that lot's numbers filled in.
+The **Tax class check** tab tells you which tax class a recipe falls in: alcohol, carbonation, fruit, and what knocks a cider out of the hard cider class. Any fruit or fruit flavor other than apple or pear makes a cider wine, however little goes in. Ginger is a root, not a fruit, so it doesn't. On a lot's page, **Try changes in the tax check** opens it with that lot's numbers filled in.
