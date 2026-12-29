@@ -158,7 +158,7 @@
   "role": "packaging",
   "minutes": 6,
   "summary": "Time a canning, bottling or kegging run, record every stop with its reason, and finish with the count and losses so inventory and TTB are right.",
-  "practice": "packaging",
+  "practice": "packruns",
   "order": 10
  },
  {
