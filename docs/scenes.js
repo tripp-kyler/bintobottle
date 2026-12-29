@@ -100,6 +100,7 @@ module.exports = {
   },
 
   // packaging
+  'pack-machines': async s => { await s.go('packruns'); await s.hl('.line-card [data-act="startPack"]'); },
   'pack-running': async s => {
     await s.go('packaging'); await s.act('startPack'); await s.page.selectOption('#f_v', 'T-03'); await s.fill('#f_planned', 120); await submit(s);
     await s.page.waitForSelector('[data-act="packDown"]');
