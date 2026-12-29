@@ -53,7 +53,9 @@ On a press run screen, Scan loads bins into the run instead, one after another, 
 
 ## Make it yours
 
-Tap your initials (your name on a computer) and look under **Appearance**. Pick a theme, choose **Light**, **Dark** or **Auto** to follow your phone, and pick the lettering you find easiest to read. **High contrast** is made for working outside in the sun. Only your own device changes.
+Tap your initials (your name on a computer) and look under **Appearance**. Pick a theme and the lettering you find easiest to read. **High contrast** is made for working outside in the sun. Only your own device changes.
+
+To switch between **Light** and **Dark**, use the switch at the bottom of the menu. It starts on **Auto**, which follows your phone or computer.
 
 ![Themes, brightness and lettering under Appearance](shot:appearance)
 

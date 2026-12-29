@@ -50,7 +50,7 @@ One press load can mix fruit from several orders, like 3 bins of Roxbury Russet 
 
 ## Ship it
 
-1. Open the order and tap **Ship order**. (The dock can do the same from [Shipping & receiving](shipping-receiving.html).)
+1. Open the order and tap **Ship order**. (The shipping crew can do the same from [Shipping & receiving](shipping-receiving.html).)
 2. Enter the **Ship date**, **Carrier**, **Truck / trailer** and **Seal number**.
 3. Tap **Ship and create BOL**.
 

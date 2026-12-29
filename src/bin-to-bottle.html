@@ -53,7 +53,11 @@ a{color:var(--accent)}
 .nav button:hover{background:var(--rail-2);color:var(--rail-on)}
 .nav button[aria-current="page"]{background:var(--rail-2);border-left-color:var(--mark);color:var(--rail-on);font-weight:700}
 .nav button:focus-visible,.rail .who:focus-visible,.menu-btn:focus-visible{outline:2px solid var(--mark);outline-offset:-2px}
-.menu-btn{display:none}
+.menu-btn,.nav-mode{display:none}
+.rail .seg{background:transparent;border:1px solid var(--rail-line);padding:2px}
+.rail .seg button{all:unset;box-sizing:border-box;cursor:pointer;min-height:0;font-size:.78rem;font-weight:600;padding:4px 11px;border:0;color:var(--rail-ink)}
+.rail .seg button[aria-pressed="true"]{background:var(--mark);color:var(--rail);font-weight:700}
+.rail .seg button:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
 .rail-foot{margin-top:auto;font-size:.78rem;color:var(--rail-muted);display:grid;gap:6px;border-top:1px solid var(--rail-line);padding-top:10px}
 .rail .who small{color:var(--rail-muted)}.rail .who:hover,.rail .who:hover small{background:var(--rail-2);color:var(--rail-on)}
 .rail .sync{color:var(--rail-muted)}.rail .btn.ghost{color:var(--rail-ink);padding-left:0}.rail .cloud-foot .org{color:var(--rail-ink)}
@@ -78,6 +82,9 @@ main{min-width:0;padding-block:24px 84px;padding-left:max(16px,env(safe-area-ins
   body.menu-open .nav{position:absolute;z-index:1;top:100%;left:0;right:0;margin:0;padding:4px 12px 16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 10px;background:var(--rail);max-height:calc(100dvh - 60px);overflow:auto;box-shadow:var(--pop)}
   body.menu-open .nav .grp{display:block;grid-column:1/-1;padding:12px 0 2px}
   body.menu-open .nav button{white-space:normal;border:1px solid var(--rail-line);min-height:46px}
+  body.menu-open .nav-mode{display:block;grid-column:1/-1;padding-top:14px}
+  body.menu-open .nav-mode .seg{display:flex}
+  body.menu-open .nav .nav-mode button{flex:1;text-align:center;border:0;min-height:42px;display:grid;place-items:center}
   body.menu-open .nav button[aria-current="page"]{border-color:var(--mark)}
   .rail-foot{display:none}
   main{padding-block:16px 96px}
@@ -574,7 +581,7 @@ body:has(.selbar) .fab{bottom:calc(92px + env(safe-area-inset-bottom,0px))}
       <div><b>Bin to Bottle</b><small id="wineryName"></small></div>
     </div><div class="right"><button class="menu-btn" id="menuBtn" data-act="menu" aria-expanded="false" aria-controls="nav">Menu</button><button class="scan-btn" data-act="scan" aria-label="Scan a QR code or barcode">Scan</button><button class="who mob" id="whoMob" data-go="users" data-tab="me" aria-label="Signed in user"></button></div></div>
     <nav class="nav" id="nav" aria-label="Main menu"></nav>
-    <div class="rail-foot"><button class="who" id="whoDesk" data-go="users" data-tab="me"></button><span class="sample" id="demoTag">Sample data</span><span id="demoNote">Vintage 2026 · prototype. Changes save in this browser only.</span><div class="cloud-foot" id="cloudFoot" hidden></div></div>
+    <div class="rail-foot"><button class="who" id="whoDesk" data-go="users" data-tab="me"></button><div id="themeDesk"></div><span class="sample" id="demoTag">Sample data</span><span id="demoNote">Vintage 2026 · prototype. Changes save in this browser only.</span><div class="cloud-foot" id="cloudFoot" hidden></div></div>
   </aside>
   <main id="main"></main>
 </div>
@@ -678,18 +685,27 @@ const defaultRoles=()=>[
   {id:'winemaker',name:'Cider maker',desc:'Runs production and assigns work.',perms:{plan:'edit',work:'edit',intake:'edit',runs:'edit',readings:'edit',cellar:'edit',packaging:'edit',orders:'view',contacts:'view',ttb:'edit',setup:'edit',users:'view'}},
   {id:'lead',name:'Cellar lead',desc:'Runs the press pad and cellar crew.',perms:{plan:'edit',work:'edit',intake:'edit',runs:'edit',readings:'edit',cellar:'edit',packaging:'edit',orders:'view',contacts:'view',ttb:'view',setup:'view',users:'none'}},
   {id:'cellar',name:'Cellar crew',desc:'Scans bins, logs readings, completes their own work orders.',perms:{plan:'view',work:'own',intake:'edit',runs:'edit',readings:'edit',cellar:'view',packaging:'view',orders:'none',contacts:'none',ttb:'none',setup:'none',users:'none'}},
-  {id:'office',name:'Office / sales',desc:'Orders, BOLs, contacts and TTB.',perms:{plan:'view',work:'view',intake:'view',runs:'view',readings:'view',cellar:'view',packaging:'view',orders:'edit',contacts:'edit',ttb:'edit',setup:'none',users:'none'}}
+  {id:'office',name:'Office / sales',desc:'Orders, BOLs, contacts and TTB.',perms:{plan:'view',work:'view',intake:'view',runs:'view',readings:'view',cellar:'view',packaging:'view',orders:'edit',contacts:'edit',ttb:'edit',setup:'none',users:'none'}},
+  {id:'lab',name:'Lab',desc:'Records lab results and readings, rates lots, and puts stock on hold.',perms:{plan:'view',work:'own',intake:'view',cellar:'view',readings:'edit',runs:'view',packaging:'view',qa:'edit',shipping:'none',stock:'view',orders:'none',contacts:'none',ttb:'none',equip:'view',setup:'none',quickadd:'edit',users:'none'}},
+  {id:'shipping',name:'Shipping',desc:'Loads and ships orders and checks deliveries in. Sees no prices.',perms:{plan:'view',work:'own',intake:'view',cellar:'none',readings:'none',runs:'none',packaging:'view',qa:'none',shipping:'edit',stock:'edit',orders:'none',contacts:'none',ttb:'none',equip:'view',setup:'none',quickadd:'edit',users:'none'}}
 ];
+// Gives a company that started before the Lab and Shipping roles those two, once, unless it already has one by that name.
+// The database turns down a whole save that touches roles from anyone who can't manage people, so signed in this runs
+// only for an owner or admin (see afterLogin). The fixed ids let two admins do it at the same moment without doubles.
+function addNewRoles(d){if(d._roles2)return false;d._roles2=true;
+  defaultRoles().filter(r=>['lab','shipping'].includes(r.id)&&!d.roles.some(x=>x.id===r.id||String(x.name).trim().toLowerCase()===r.name.toLowerCase())).forEach(r=>d.roles.push(r));return true}
 const AV_COLORS=['#7A1E3B','#86651C','#22704A','#3D5A99','#8A4FA3','#B0532E','#2F7C86'];
 function extendV4(d){
-  d.roles=d.roles||defaultRoles();
+  if(!d.roles){d.roles=defaultRoles();d._roles2=true}
   d.users=d.users||[
     {id:'u1',name:'Jordan Avery',email:'jordan@yourciderhouse.example',phone:'(707) 555-0101',roleId:'owner',crew:'Office',active:true},
     {id:'u2',name:'Maya Chen',email:'maya@yourciderhouse.example',phone:'(707) 555-0102',roleId:'winemaker',crew:'Production',active:true},
     {id:'u3',name:'Luis Romero',email:'luis@yourciderhouse.example',phone:'(707) 555-0103',roleId:'lead',crew:'Press pad',active:true},
     {id:'u4',name:'Anna Novak',email:'anna@yourciderhouse.example',phone:'(707) 555-0104',roleId:'cellar',crew:'Cellar',active:true},
     {id:'u5',name:'Ben Hart',email:'ben@yourciderhouse.example',phone:'(707) 555-0105',roleId:'cellar',crew:'Barrel room',active:true},
-    {id:'u6',name:'Priya Shah',email:'priya@yourciderhouse.example',phone:'(707) 555-0106',roleId:'office',crew:'Office',active:true}];
+    {id:'u6',name:'Priya Shah',email:'priya@yourciderhouse.example',phone:'(707) 555-0106',roleId:'office',crew:'Office',active:true},
+    {id:'u7',name:'Grace Lindqvist',email:'grace@yourciderhouse.example',phone:'(707) 555-0107',roleId:'lab',crew:'Lab',active:true},
+    {id:'u8',name:'Owen Diaz',email:'owen@yourciderhouse.example',phone:'(707) 555-0108',roleId:'shipping',crew:'Shipping',active:true}];
   d.settings.currentUser=d.settings.currentUser||'u1';
   d.settings.woRouting=d.settings.woRouting||{addition:'u2',clean:'u4',rack:'u3',barreldown:'u3',top:'u5',other:''};
   (d.workOrders||[]).forEach(w=>{if(w.status==='open'&&w.assigneeId===undefined)w.assigneeId=d.settings.woRouting[w.type]||''});
@@ -950,6 +966,7 @@ function migrate(){if(CLOUD)repairLists();if(!db._belt){if(!db.machines.some(m=>
   if(!db._v8){extendV8(db);save()}
   if(!db._v9){extendV9(db);save()}
   if(!db._v10){extendV10(db);save()}
+  if(!CLOUD&&addNewRoles(db))save();
   if(!db._bins){const c=db.parties.find(p=>p.id==='c2');if(c&&c.glassMetric===undefined)c.glassMetric='bins';db._bins=true;save()}}
 function save(){GEN++;if(typeof CLOUD!=='undefined'&&CLOUD){if(!cloud.org)return;cloud.dirty=true;writeCache();queuePush();return}try{localStorage.setItem(STORE,JSON.stringify(db))}catch(e){}}
 try{const v=localStorage.getItem(STORE+'-view');if(v)view=JSON.parse(v)}catch(e){}
@@ -1357,9 +1374,10 @@ function applyTheme(){if(!rootEl||!rootEl.setAttribute||!rootEl.style)return;
 applyTheme();
 if(darkMQ){const f=()=>{if(theme==='auto')applyTheme()};darkMQ.addEventListener?darkMQ.addEventListener('change',f):darkMQ.addListener(f)}
 const segPick=(label,act,list,cur)=>`<div class="seg" role="group" aria-label="${label}">${list.map(([k,n])=>`<button data-act="${act}" data-t="${k}" aria-pressed="${cur===k}">${n}</button>`).join('')}</div>`;
+const modeSwitch=()=>segPick('Brightness','setTheme',[['auto','Auto'],['light','Light'],['dark','Dark']],theme);
 const themeSwitch=()=>{const m=rootEl.getAttribute('data-theme')==='dark'?'dark':'light';
   return `<div class="looks" role="group" aria-label="Theme">${Object.entries(LOOKS).map(([k,l])=>{const v=lookVars(k,m);return `<button class="look" data-act="setLook" data-t="${k}" aria-pressed="${look===k}"><span class="sw" style="background:${v.bg}" aria-hidden="true"><i style="background:${v.rail};border-left:4px solid ${v.mark}"></i><span><i style="background:${v.accent};width:70%"></i><i style="background:${v.muted};width:90%"></i><i style="background:${v.line};width:50%"></i></span></span><b>${l.name}</b><small>${l.desc}</small></button>`}).join('')}</div>
-   <div class="fields"><div class="field"><span>Brightness</span>${segPick('Brightness','setTheme',[['auto','Auto'],['light','Light'],['dark','Dark']],theme)}<small>Auto matches this phone or computer.</small></div><div class="field"><span>Lettering</span>${segPick('Lettering','setType',Object.entries(TYPES).map(([k,t])=>[k,t.name]),typeface)}</div></div>
+   <div class="fields"><div class="field"><span>Brightness</span>${modeSwitch()}<small>Auto matches this phone or computer.</small></div><div class="field"><span>Lettering</span>${segPick('Lettering','setType',Object.entries(TYPES).map(([k,t])=>[k,t.name]),typeface)}</div></div>
    <p class="small muted">Only this device changes. Everyone picks their own.</p>`};
 
 /* ---------- users and permissions ---------- */
@@ -1379,9 +1397,9 @@ const av=(u,sm)=>u?`<span class="av${sm?' sm':''}" style="background:${avColor(u
 const userName=id=>U(id)?.name||'';
 const assignable=()=>db.users.filter(u=>u.active&&can('work','own',u));
 const PAGE_AREA={import:'setup',stock:'stock',stockitem:'stock',equipment:'equip',eq:'equip',blend:'cellar',compare:'contacts',labels:'intake',qa:'qa',shipping:'shipping',plan:'plan',work:'work',intake:'intake',wt:'intake',runs:'runs',run:'runs',cellar:'cellar',vessel:'cellar',lot:'cellar',packaging:'packaging',orders:'orders',so:'orders',po:'orders',bol:'shipping',soedit:'orders',poedit:'orders',contacts:'contacts',party:'contacts',ttb:'ttb',setup:'setup',users:'users'};
-// a bill of lading opens for the dock and for the office
+// a bill of lading opens for shipping and for the office
 const PAGE_ALSO={bol:'orders'},canPage=k=>!PAGE_AREA[k]||can(PAGE_AREA[k])||!!PAGE_ALSO[k]&&can(PAGE_ALSO[k]);
-// buttons a second area may use as well: the lab records results and holds stock, the dock ships and checks deliveries in
+// buttons a second area may use as well: the lab records results and holds stock, shipping loads orders and checks deliveries in
 const ACT_ALSO={labResults:'qa',rateQ:'qa',stockHold:'qa',shipSO:'shipping',poStatus:'shipping',receiveStock:'shipping',stockByHand:'shipping'};
 const ACT_AREA={receive:'intake',addBin:'intake',newRun:'runs',startRun:'runs',runLinks:'runs',finishRun:'runs',logFraction:'runs',removeBin:'runs',runMeasure:'runs',
   logReading:'readings',saveRound:'readings',newBlend:'cellar',saveBlend:'cellar',transfer:'cellar',complete:'cellar',labResults:'readings',barrelDown:'cellar',barrelUp:'cellar',addBarrels:'setup',topLot:'cellar',addVessel:'setup',
@@ -1849,6 +1867,7 @@ async function afterLogin(user){
   if(!u&&m.role==='owner'){u={id:uid('u'),name:user.email.split('@')[0],email:user.email,phone:'',roleId:'owner',crew:'',active:true};db.users.push(u);cloud.dirty=true}
   if(u&&m.role==='owner'&&(u.active===false||!can('users','edit',u))){u.active=true;if(!can('users','edit',u))u.roleId='owner';cloud.dirty=true} // nobody can lock the owner out
   if(!u||u.active===false){gate(`<p>${esc(user.email)} isn't set up as a user in ${esc(cloud.orgName)} yet${u?' (the account is turned off)':''}. Ask the owner to add you on the Users page.</p><button class="btn" data-act="signOut">Sign out</button>`);return}
+  if(['owner','admin'].includes(m.role)&&addNewRoles(db))cloud.dirty=true;
   cloud.meId=u.id;raiseClashes();finishBoot();
 }
 function finishBoot(st){
@@ -2111,10 +2130,10 @@ let navAt='';
 function menuOpen(on){document.body.classList.toggle('menu-open',on);const b=$('#menuBtn');if(b){b.setAttribute('aria-expanded',on);b.textContent=on?'Close':'Menu'}}
 function renderNav(){
   const cur=PARENT[view.page]||view.page,el=$('#nav'),was=el.scrollLeft;
-  el.innerHTML=MENU.map(([g,items])=>{const l=items.filter(([k])=>navShown(k)&&canPage(k));return l.length?`${g?`<span class="grp">${g}</span>`:''}${l.map(([k,n])=>`<button ${go(k)}${k==='runs'&&can('cellar')?' class="sub"':''} ${cur===k?'aria-current="page"':''}>${navLabel(k,n)}${navBadge(k)}</button>`).join('')}`:''}).join('');
+  el.innerHTML=MENU.map(([g,items])=>{const l=items.filter(([k])=>navShown(k)&&canPage(k));return l.length?`${g?`<span class="grp">${g}</span>`:''}${l.map(([k,n])=>`<button ${go(k)}${k==='runs'&&can('cellar')?' class="sub"':''} ${cur===k?'aria-current="page"':''}>${navLabel(k,n)}${navBadge(k)}</button>`).join('')}`:''}).join('')+`<div class="nav-mode">${modeSwitch()}</div>`;
   // on a phone the menu is a strip: keep it where it was, or bring the page just opened into view
   const c=el.querySelector('[aria-current]');el.scrollLeft=c&&navAt!==cur?c.offsetLeft-el.offsetLeft-(el.clientWidth-c.offsetWidth)/2:was;navAt=cur;
-  const u=me(),wh=`${av(u)}<span><b>${esc(u.name)}</b><small>${esc(roleOf(u).name)}${CLOUD?'':' · switch'}</small></span>`;$('#whoDesk').innerHTML=wh;$('#whoMob').innerHTML=wh;
+  const u=me(),wh=`${av(u)}<span><b>${esc(u.name)}</b><small>${esc(roleOf(u).name)}${CLOUD?'':' · switch'}</small></span>`;$('#whoDesk').innerHTML=wh;$('#whoMob').innerHTML=wh;$('#themeDesk').innerHTML=modeSwitch();
   $('#wineryName').textContent=[P('OURS').name,Object.values(fac().permits||{}).filter(Boolean).join(' · ')||P('OURS').bondNo].filter(Boolean).join(' · ');
 }
 function render(){
@@ -3097,7 +3116,7 @@ const bolTable=()=>db.bols.length?`<div class="panel scroll"><table class="t"><t
    ${capped('bol',[...db.bols].reverse(),l=>l.map(b=>`<tr class="link" ${go('bol',b.id)}><td><b class="mono">${b.no}</b></td><td class="num">${fDate(b.date)}</td><td>${esc(P(b.partyId).name)}</td><td>${esc(P(b.carrierId).name)}</td><td>${b.inbond?chip('In bond','accent'):chip('Taxpaid')}</td><td class="mono">${db.sos.find(s=>s.id===b.soId)?.no||'—'}</td></tr>`).join(''))}</tbody></table></div>${moreBtn('bol',db.bols)}`:empty('No shipments yet.');
 
 /* ---------- shipping & receiving ----------
-   The dock's own page: what has to go out, what is due in, what already moved. No prices, so it can be given to people who
+   The shipping crew's own page: what has to go out, what is due in, what already moved. No prices, so it can be given to people who
    don't see Orders. Shipping, bills of lading and receiving are the same buttons as elsewhere in the app. */
 const physical=s=>s.lines.filter(x=>x.type!=='service');
 const toShip=()=>db.sos.filter(s=>s.status!=='shipped'&&physical(s).length);
@@ -3115,7 +3134,7 @@ PAGES.shipping=()=>{const tab=view.tab||'out',out=toShip(),due=db.pos.filter(p=>
   const tabs=`<div class="tabs" role="tablist">${[['out',`Going out (${out.length})`],['in',`Coming in (${due.length})`],['bol','Bills of lading']].map(([k,n])=>`<button role="tab" aria-selected="${tab===k}" ${go('shipping',null,k)}>${n}</button>`).join('')}</div>`;
   const hd=(sub,acts='')=>`${head('Shipping & receiving',sub,acts)}${tabs}`;
   if(tab==='bol')return hd('Bills of lading are created when an order ships.')+bolTable();
-  if(tab==='in'){const all=lastIn();return `${hd('Purchase orders still open, and everything that has come in.',`${fruitKind()?`<button class="btn" data-act="juiceIn">Juice arrival</button>`:''}${MOD.fruit()?`<button class="btn" data-act="receive">Receive fruit</button>`:''}<button class="btn primary" data-act="receiveStock">Receive supplies</button>`)}
+  if(tab==='in'){const all=lastIn();return `${hd('Purchase orders still open, and everything that has come in.',`${fruitKind()&&allowed('juiceIn')?`<button class="btn" data-act="juiceIn">Juice arrival</button>`:''}${MOD.fruit()&&allowed('receive')?`<button class="btn" data-act="receive">Receive fruit</button>`:''}<button class="btn primary" data-act="receiveStock">Receive supplies</button>`)}
    <section><h2>Due in</h2>${due.length?`<div class="wos">${due.map(p=>`<div class="wo"><div style="min-width:0"><div class="top">${so?`<button class="tag mono" ${go('po',p.id)}>${p.no}</button>`:`<b class="mono">${p.no}</b>`}<span class="ttl">${esc(P(p.partyId).name)}</span><span class="small muted">ordered ${fDate(p.date)}</span></div><ul class="load">${p.lines.map(l=>{const t=l.blockId?db.weighTags.filter(w=>w.poId===p.id&&w.blockId===l.blockId).reduce((a,w)=>a+wtTons(w),0):0;return `<li>${esc(l.desc)} · <span class="mono">${fmt(l.qty,(l.qty||0)%1?2:0)} ${esc(l.unit)}</span>${t?` · ${fmt(t,2)} tons in so far`:''}</li>`}).join('')}</ul></div><div class="acts"><button class="btn sm" data-act="poStatus" data-id="${p.id}">Change status</button></div></div>`).join('')}</div>`:empty('No open purchase orders.')}</section>
    <section><h2>Came in</h2>${all.length?`<div class="panel scroll"><table class="t"><thead><tr><th>Date</th><th>Record</th><th>What</th><th>From</th><th class="r">Amount</th></tr></thead><tbody>${capped('in',all,l=>l.map(x=>`<tr${x.link?` class="link" ${x.link}`:''}><td class="num">${fDate(x.date)}</td><td><b class="mono">${esc(x.no)}</b></td><td>${esc(x.what)}</td><td>${esc(x.from)}</td><td class="r num">${esc(x.qty)}</td></tr>`).join(''))}</tbody></table></div>${moreBtn('in',all)}`:empty('Nothing has come in yet.')}</section>`}
   return `${hd('Orders waiting to be loaded.',`<button class="btn" ${go('stock')}>Stock</button>`)}
@@ -3934,7 +3953,7 @@ const IMPORTS={
         if(ex){ctx.touch('blocks',ex);Object.assign(ex,o);return'update'}const b={id:uid('bk'),growerId:gid,name,...o,imported:ctx.id};db.blocks.push(b);ctx.add('blocks',b);return'add'}}}},
   crew:{name:'Crew (users)',unique:1,admin:1,hint:'People come in turned off and as cellar crew unless their role matches one of yours. Turn each on under Users & roles to give them a sign-in. Nobody is made an owner by an import.',fields:[IMF('name','Name',['full name','name','employee','team member','person','user'],{req:1}),IMF('email','Email',['email address','email','e mail','login'],{req:1}),IMF('phone','Phone',['phone','mobile','cell','phone number']),IMF('role','Role',['role','position','job title','title','permission','access level']),IMF('crew','Crew',['team','crew','department','shift','group'])],
     row(r){const em=impStr(r.email).toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))return{err:'Not a valid email'};const ex=db.users.find(u=>(u.email||'').toLowerCase()===em),rt=impLow(r.role);
-      const role=db.roles.find(x=>x.id!=='owner'&&x.name.toLowerCase()===rt)||db.roles.find(x=>x.id===(/lead|supervis|foreman/.test(rt)?'lead':/office|sales|admin|account/.test(rt)?'office':/maker|wine|cider|brew|production|head/.test(rt)?'winemaker':'cellar'))||db.roles.find(x=>x.id==='cellar');
+      const role=db.roles.find(x=>x.id!=='owner'&&x.name.toLowerCase()===rt)||db.roles.find(x=>x.id===(/lead|supervis|foreman/.test(rt)?'lead':/\blab\b|quality|\bqa\b|\bqc\b/.test(rt)?'lab':/ship|receiv|dock|warehouse/.test(rt)?'shipping':/office|sales|admin|account/.test(rt)?'office':/maker|wine|cider|brew|production|head/.test(rt)?'winemaker':'cellar'))||db.roles.find(x=>x.id==='cellar');
       return{key:em,ex,label:`${impStr(r.name)} · ${em} · ${role?.name||''}`,apply:ctx=>{if(ex){ctx.touch('users',ex);Object.assign(ex,{name:impStr(r.name)||ex.name,...(impStr(r.phone)?{phone:impStr(r.phone)}:{}),...(impStr(r.crew)?{crew:impStr(r.crew)}:{})});return'update'}
         const u={id:uid('u'),name:impStr(r.name),email:em,phone:impStr(r.phone),roleId:role?.id||'cellar',crew:impStr(r.crew),active:!CLOUD,imported:ctx.id};db.users.push(u);ctx.add('users',u);return'add'}}}},
   stock:{name:'Stock on hand: purées, juice, additives, supplies',fields:[IMF('product','Product',['product name','product','item name','item','description','name','material'],{req:1}),IMF('qty','Amount in each container',['quantity','qty','amount','net weight','weight','volume','on hand'],{req:1}),IMF('unit','Unit',['unit','uom','unit of measure','units']),IMF('count','Containers',['containers','number of containers','container count','pieces','pcs','packages']),IMF('supplier','Supplier',['supplier','vendor','manufacturer','brand']),IMF('lot','Supplier lot',['lot number','lot','batch','batch number','lot code']),IMF('container','Container',['container','package','packaging','pack type']),IMF('bestBy','Best by',['best by','expiry','expiration','expiration date','use by','exp date','shelf life date']),IMF('received','Received',['received','date received','receipt date','delivered']),IMF('location','Stored at',['location','storage location','bin','warehouse','shelf']),IMF('brix','Brix',['brix'])],
