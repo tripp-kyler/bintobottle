@@ -41,6 +41,11 @@ To make a new role, tap **Add role**, name it, say what it's for, pick an existi
 
 > **Important:** Only owners, admins and roles with **Full** access to Users and roles can add people or change roles. The database checks this too, not just the app. The other levels decide what people see and can tap in the app; they aren't meant to keep something secret from a person who can sign in.
 
+Under the levels, **What each role sees in the menu** shows the result. Two areas are worth a look for a bigger crew:
+
+- **QA and lab:** the lab page. The cellar crew doesn't see it unless you turn it on. **Full** also lets someone record lab results and put stock on hold.
+- **Shipping and receiving:** orders to load, deliveries due in and bills of lading, without prices. A dock role can have this and no access to Orders.
+
 ## Send work to the right person
 
 Open the **Work order routing** tab, tap **Edit routing** and pick who gets each kind of work order: additions, cleaning, racking, barrel down, topping, maintenance, repairs and tasks. New work orders go to that person automatically and show on their Today screen.

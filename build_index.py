@@ -89,7 +89,7 @@ def build_page(src, config_js, base='', release=None, guide_list=None):
             '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">\n'
             '<meta name="robots" content="noindex">\n' + ICON +
             f'<link rel="manifest" href="{base}manifest.webmanifest">\n'
-            '<meta name="theme-color" content="#0B7A75">\n'
+            '<meta name="theme-color" content="#171C23">\n'
             f'<link rel="apple-touch-icon" href="{base}apple-touch-icon.png">\n'
             '<meta name="apple-mobile-web-app-capable" content="yes">\n'
             '<meta name="mobile-web-app-capable" content="yes">\n'

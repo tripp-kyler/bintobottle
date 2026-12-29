@@ -6,7 +6,7 @@ order: 30
 minutes: 3
 summary: Find the guide for a job, practice it on a sample ciderhouse, and tell the Bin to Bottle team what is wrong or what would help.
 practice: help
-checks: page:help act:sendFeedback
+checks: page:help act:sendFeedback act:feedback
 ---
 ## Find a guide
 
@@ -26,11 +26,11 @@ To start over, open **Setup** in the practice app and tap **Reset sample data**.
 
 When something is broken, confusing or missing, tell us right from the app.
 
-1. Open **Help** and scroll to **Send feedback**.
+1. Tap **Feedback** in the bottom right corner of whatever screen you are on. (There is also a form under **Help**.)
 2. Pick what kind it is: something wrong, an idea, a question, or something that works well.
-3. Say what you were doing and what you expected. The app adds which screen you came from and the app version for you.
+3. Say what you were doing and what you expected. The app adds which screen you were on and the app version for you.
 4. Tap **Send**.
 
-![Send feedback from the Help page](shot:help-feedback)
+![The Feedback button opens this form on any screen](shot:help-feedback)
 
-Your feedback shows up under **Your feedback** with its status: Sent, Read, Planned or Done. When someone replies, the reply appears right under your message. Owners and admins see everything their team has sent.
+Your feedback shows up in **Help** under **Your feedback** with its status: Sent, Read, Planned or Done. When someone replies, the reply appears right under your message. Owners and admins see everything their team has sent.

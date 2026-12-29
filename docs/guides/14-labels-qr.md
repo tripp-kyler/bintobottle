@@ -30,6 +30,6 @@ Under **When bins are entered**, choose what happens when someone receives fruit
 - **Add their tags to the print queue**, to print in a batch later.
 - **Don't print (we use pre-printed tags).**
 
-Queued tags show as **Print the queue** on the labels page and **Print now** on Receiving.
+Queued tags show as **Print the queue** on the labels page and **Print now** on Juice & fruit intake.
 
 > **Tip:** Laminated or weatherproof label sheets last a season on bins that go through the wash. Put tank labels at eye height where the light is good; the camera reads them from about an arm's length away.

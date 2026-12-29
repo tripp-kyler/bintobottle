@@ -11,16 +11,17 @@ const submit = s => s.page.click('#sheetForm button[type=submit]');
 module.exports = {
   // getting started
   today: async s => { await s.go('today'); },
-  'nav-menu': async s => { await s.go('today'); await s.hl('#nav', { block: 'start' }); await s.run(() => scrollTo(0, 0)); },
+  'nav-menu': async s => { await s.go('today'); await s.run(() => scrollTo(0, 0)); await s.page.click('#menuBtn'); await s.hl('#menuBtn', { scroll: false }); },
+  appearance: async s => { await s.go('users', null, 'me'); await s.hl('.looks', { block: 'start' }); await s.run(() => scrollBy(0, -170)); },
   'scan-button': async s => { await s.go('today'); await s.hl('.scan-btn'); await s.run(() => scrollTo(0, 0)); },
 
   // help and feedback
   'help-page': async s => { await s.go('help'); },
   'help-feedback': async s => {
-    await s.go('help');
-    await s.page.selectOption('#fb_kind', 'idea');
-    await s.fill('#fb_msg', 'On the press run screen, could the bin count show how many are left on the pad too?');
-    await s.hl('#fb_msg');
+    await s.go('runs'); await s.page.click('#fab');
+    await s.page.selectOption('#f_kind', 'idea');
+    await s.fill('#f_msg', 'On the press run screen, could the bin count show how many are left on the pad too?');
+    await s.hl('#f_msg');
   },
 
   // owners
@@ -119,6 +120,9 @@ module.exports = {
 
   // maintenance and office
   equipment: async s => { await s.go('equipment'); },
+  'qa-look': async s => { await s.go('qa'); await s.hl('.flagrow .btn'); await s.run(() => scrollTo(0, 0)); },
+  'dock-out': async s => { await s.go('shipping'); await s.hl('[data-act="shipSO"]'); await s.run(() => scrollTo(0, 0)); },
+  'dock-in': async s => { await s.go('shipping', null, 'in'); await s.hl('[data-act="receiveStock"]'); await s.run(() => scrollTo(0, 0)); },
   'so-page': async s => { await s.go('so', 'so3'); await s.hl('[data-act="shipSO"]'); await s.run(() => scrollTo(0, 0)); },
   ttb: async s => { await s.go('ttb'); },
 };

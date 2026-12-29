@@ -28,11 +28,20 @@ Tap anything on it, a run, a tank, a work order, to open it.
 
 ## The menu
 
-The menu starts with **Today**, the **Schedule** and **Work orders**, then the stations in the order fruit moves through the ciderhouse: **Receiving** (where fruit is pressed), **Runs**, **Cellar** and **Packaging**. After those come **Orders**, **Growers & clients**, **TTB reports**, **Equipment**, **Stock**, **Setup**, **Users & roles** and **Help**. On a phone the menu is the strip across the top; swipe it sideways to see the rest.
+The menu is grouped by department, in the order work moves:
 
-![On a phone, the menu is the strip under the name; swipe it to see more](shot:nav-menu)
+- **Today**, **Schedule** and **Work orders** come first.
+- **Production:** **Juice & fruit intake**, **Cellar** (with **Runs** under it) and **Packaging**.
+- **Quality:** **QA & lab**.
+- **Warehouse:** **Shipping & receiving** and **Stock**.
+- **Office:** **Orders**, **Growers & clients** and **TTB reports**.
+- **Manage:** **Equipment**, **Setup**, **Users & roles** and **Help**.
 
-You only see the stations your role allows. If something is missing that you need, ask whoever manages users.
+On a phone, tap **Menu** at the top to see all of it, or swipe the strip under the name. The pages people use most, like Runs and Packaging, also have a button on **Today**.
+
+![On a phone, Menu opens every page, grouped by department](shot:nav-menu)
+
+You only see the pages your role allows. If something is missing that you need, ask whoever manages users.
 
 ## Scan anything
 
@@ -42,10 +51,12 @@ Every bin tag, tank label, barrel label, drum barcode and machine sticker has a 
 
 On a press run screen, Scan loads bins into the run instead, one after another, until you tap **Done**.
 
-## Light or dark
+## Make it yours
 
-The app follows your phone: light during the day, dark at night if your phone switches. To pick one yourself, tap your initials and choose **Light**, **Dark** or **Auto** under Appearance.
+Tap your initials (your name on a computer) and look under **Appearance**. Pick a theme, choose **Light**, **Dark** or **Auto** to follow your phone, and pick the lettering you find easiest to read. **High contrast** is made for working outside in the sun. Only your own device changes.
+
+![Themes, brightness and lettering under Appearance](shot:appearance)
 
 ## When you're stuck
 
-Open **Help** in the menu. Every job has a step-by-step guide there, a **Try it** link that opens the practice app, and a place to send feedback when something is wrong or confusing.
+Open **Help** in the menu. Every job has a step-by-step guide there, a **Try it** link that opens the practice app, and a place to send feedback. The **Feedback** button in the bottom corner of every screen does the same.
