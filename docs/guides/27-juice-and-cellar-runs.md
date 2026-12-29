@@ -6,9 +6,9 @@ order: 45
 minutes: 7
 summary: Use Start run to bring in juice that's already pressed, and to time transfers, crossflow, centrifuge and filter runs so gallons, losses and machine hours stay right.
 practice: runs
-checks: page:today page:runs act:juiceIn act:startProc act:finishProc act:cancelProc act:delJuice act:bondIn act:transfer
+checks: page:today page:runs page:intake act:juiceIn act:startProc act:finishProc act:cancelProc act:delJuice act:bondIn act:transfer
 ---
-**Start run** is at the top of Today and Runs. It opens a list of everything you can start: a press run (where you press), a juice arrival, a transfer, crossflow, centrifuge, filter, a blend, canning, bottling or kegging. You only see what your role can do.
+**Start run** is at the top of Today and Runs. It opens a list of everything you can start: a press run (where you press), a juice arrival, a transfer, crossflow, centrifuge, filter, a blend, canning, bottling or kegging. You only see what your role can do. **Runs** is under **Cellar** in the menu; the buttons at the top show only pressing, cellar or packaging runs.
 
 ![Start run lists every kind of run](shot:start-run-menu)
 
@@ -25,7 +25,7 @@ For juice that comes in already pressed, by tanker or tote.
 The juice becomes its own lot, ready for morning readings. If the purchase order says what goes in when the juice lands, that work order is made for you, sized for the tank; otherwise your addition rules decide.
 
 - **Splitting a load over two tanks?** Record the second tank with the same **Lot code**.
-- **Entered it wrong?** On **Runs**, under **Juice arrivals**, tap **Remove**. It's there until someone works on the juice.
+- **Entered it wrong?** On **Juice & fruit intake**, open the **Juice arrivals** tab and tap **Remove**. It's there until someone works on the juice.
 
 ![A juice arrival goes straight into a tank as its own lot](shot:juice-arrival)
 

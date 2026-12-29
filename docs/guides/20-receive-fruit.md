@@ -12,8 +12,8 @@ Every load that comes across the scale gets a **weigh tag**: the date, the orcha
 
 ## Make the weigh tag
 
-1. Open **Receiving** and tap **Receive fruit**. (If the load is on today's schedule, tap **Receive** next to it on Today and most of the form is filled in for you.)
-   ![Receiving: bins on the pad, weigh tags, and the Receive fruit button](shot:receive-open)
+1. Open **Juice & fruit intake** and tap **Receive fruit**. (If the load is on today's schedule, tap **Receive** next to it on Today and most of the form is filled in for you.)
+   ![Juice & fruit intake: bins on the pad, weigh tags, and the Receive fruit button](shot:receive-open)
 2. Pick the **Orchard block** the fruit came from and who the **Fruit belongs to**: you, or a custom crush client.
 3. If you're buying the fruit, pick its **Purchase order** so the PO shows what has arrived.
 4. Enter the **Gross weight** and **Tare weight** from the scale ticket, in pounds.
@@ -38,7 +38,7 @@ On the weigh tag, tap **Add bin by hand**, enter the **Bin tag** and its **Net w
 
 ## Find a bin
 
-On **Receiving**, under **Find a bin**, scan or type the bin tag and tap **Trace**. You see where it came from, which press run took it, and which lot and tank it went into.
+On **Juice & fruit intake**, under **Find a bin**, scan or type the bin tag and tap **Trace**. You see where it came from, which press run took it, and which lot and tank it went into.
 
 The **Bins** tab lists every bin, with filters for harvest, variety, orchard, owner and status.
 

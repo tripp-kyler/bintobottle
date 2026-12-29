@@ -144,6 +144,15 @@
   "order": 70
  },
  {
+  "id": "qa-lab",
+  "title": "Use the QA & lab page",
+  "role": "crew",
+  "minutes": 5,
+  "summary": "See which tanks, lots and containers need a check, record lab results, and look back at readings, additions and ratings.",
+  "practice": "qa",
+  "order": 90
+ },
+ {
   "id": "packaging-run",
   "title": "Run the packaging line",
   "role": "packaging",
@@ -160,6 +169,15 @@
   "summary": "Enter purchase orders from a photo, take sales orders, say what goes into each order's juice, and ship with a bill of lading.",
   "practice": "orders",
   "order": 10
+ },
+ {
+  "id": "shipping-receiving",
+  "title": "Run the dock",
+  "role": "office",
+  "minutes": 5,
+  "summary": "See which orders are ready to load, ship them, and check in what is due.",
+  "practice": "shipping",
+  "order": 15
  },
  {
   "id": "ttb-report",
