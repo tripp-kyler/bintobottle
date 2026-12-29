@@ -18,7 +18,7 @@ checks: page:help act:sendFeedback act:feedback
 
 ## Practice without touching real records
 
-The practice app is a copy of Bin to Bottle with a sample ciderhouse in it: tanks, bins, runs, barrels and work orders already set up. Anything you do there stays on your phone and never reaches {{company}}'s records. A gold bar across the top tells you you're in it.
+The practice app is a copy of Bin to Bottle with a sample ciderhouse in it: tanks, bins, runs, barrels and work orders already set up. Anything you do there stays on your phone and never reaches {{company}}'s records. A bar across the top tells you you're in it.
 
 To start over, open **Setup** in the practice app and tap **Reset sample data**.
 

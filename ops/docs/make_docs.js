@@ -69,7 +69,7 @@ async function route(ctx) {
       act: (name, data) => page.evaluate(([n, d]) => A[n](d || {}), [name, data]),
       hl: async (sel, opt = {}) => { const loc = page.locator(sel).filter({ visible: true }).first();
         try { await loc.waitFor({ state: 'visible', timeout: 4000 }); } catch (e) { throw new Error(`can't find ${sel}`); }
-        await loc.evaluate((el, o) => { if (o.scroll !== false) el.scrollIntoView({ block: o.block || 'center' }); el.style.outline = '3px solid #F2B634'; el.style.outlineOffset = '3px'; el.style.boxShadow = '0 0 0 9px rgba(242,182,52,.28)'; }, opt); },
+        await loc.evaluate((el, o) => { if (o.scroll !== false) el.scrollIntoView({ block: o.block || 'center' }); el.style.outline = '3px solid #9B3F8F'; el.style.outlineOffset = '3px'; el.style.boxShadow = '0 0 0 9px rgba(155,63,143,.25)'; }, opt); },
       fill: (sel, v) => page.fill(sel, String(v)), wait: ms => page.waitForTimeout(ms || 250),
     };
     try { await scenes[id](s); await page.waitForTimeout(350); await page.screenshot({ path: path.join(OUT, 'img', id + '.jpg'), type: 'jpeg', quality: 80 }); process.stdout.write('.'); }
