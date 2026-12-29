@@ -31,7 +31,7 @@ Tap anything on it, a run, a tank, a work order, to open it.
 The menu is grouped by department, in the order work moves:
 
 - **Today**, **Schedule** and **Work orders** come first.
-- **Production:** **Juice & fruit intake**, **Cellar** (with **Runs** under it) and **Packaging**.
+- **Production:** **Juice & fruit intake**, **Cellar** (with **Runs** under it) and **Packaging** (with **Packaging runs** under it).
 - **Quality:** **QA & lab**.
 - **Warehouse:** **Shipping & receiving** and **Stock**.
 - **Office:** **Orders**, **Growers & clients** and **TTB reports**.
