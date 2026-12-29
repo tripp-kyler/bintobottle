@@ -148,10 +148,19 @@ const tests = {
     assert.deepEqual(await as('owner'), ['today', 'plan', 'work', 'intake', 'cellar', 'runs', 'packaging', 'qa', 'shipping', 'stock', 'orders', 'contacts', 'ttb', 'equipment', 'setup', 'users', 'help']);
     const crew = await as('cellar'); for (const k of ['qa', 'shipping', 'orders', 'ttb']) assert(!crew.includes(k), 'crew sees ' + k); for (const k of ['runs', 'packaging', 'cellar', 'stock']) assert(crew.includes(k), 'crew lost ' + k);
     for (const k of ['qa', 'shipping']) assert.match(await ev(`nav('${k}');document.querySelector('#main').textContent`), /No access/); assert.equal(await ev(`allowed('shipSO')||allowed('poStatus')`), false); assert.equal(await ev(`allowed('labResults')`), true);
-    // a dock role: ships and receives, never sees prices; a lab role: records results
-    await ev(`db.roles.push({id:'dock',name:'Dock',perms:{shipping:'edit'}},{id:'lab',name:'Lab',perms:{qa:'edit'}})`);
-    const dock = await as('dock'); assert(dock.includes('shipping') && !dock.includes('orders')); assert.equal(await ev(`allowed('shipSO')&&allowed('receiveStock')&&!allowed('editSO')&&canPage('bol')&&!canPage('so')`), true);
-    assert((await as('lab')).includes('qa')); assert.equal(await ev(`allowed('labResults')&&allowed('stockHold')&&!allowed('shipSO')`), true) },
+    const ship = await as('shipping'), lab = await as('lab'); assert.deepEqual(ship, ['today', 'plan', 'work', 'intake', 'packaging', 'shipping', 'stock', 'equipment', 'help']); assert.deepEqual(lab, ['today', 'plan', 'work', 'intake', 'cellar', 'runs', 'packaging', 'qa', 'stock', 'equipment', 'help']);
+    assert.equal(await ev(`allowed('labResults')&&allowed('stockHold')&&allowed('logReading')&&!allowed('shipSO')&&!allowed('transfer')&&!allowed('bottle')&&!allowed('receiveStock')`), true, 'lab');
+    await as('shipping'); assert.equal(await ev(`allowed('shipSO')&&allowed('receiveStock')&&allowed('poStatus')&&!allowed('editSO')&&!allowed('labResults')&&!allowed('receive')&&canPage('bol')&&!canPage('so')&&!canPage('po')`), true, 'shipping'); assert.doesNotMatch(await ev(`nav('shipping',null,'in');document.querySelector('#main').textContent`), /Receive fruit|Juice arrival/) },
+  async 'an older company gets the lab and shipping roles once'() {
+    await setup(); const names = () => ev(`db.roles.map(r=>r.name)`); assert.deepEqual((await names()).slice(-2), ['Lab', 'Shipping']); assert.equal(await ev(`addNewRoles(db)`), false);
+    await ev(`db.roles=db.roles.filter(r=>!['lab','shipping'].includes(r.id));delete db._roles2;db.roles.push({id:'own1',name:'shipping ',perms:{plan:'view'}})`); assert.equal(await ev(`addNewRoles(db)`), true); assert.deepEqual((await names()).slice(-2), ['shipping ', 'Lab'], 'their own role is kept');
+    await ev(`db.roles=db.roles.filter(r=>r.id!=='lab')`); assert.equal(await ev(`addNewRoles(db)`), false, 'not added again after it is gone');
+    // what goes to the database: the two roles and the marker, nothing else
+    await setup(); const sent = await ev(`(()=>{db.roles=db.roles.filter(r=>!['lab','shipping'].includes(r.id));delete db._roles2;const was=clone(db);addNewRoles(db);const p=makePatch(was,db);return{up:Object.keys(p.up||{}),ids:Object.keys(p.up?.roles||{}).length?JSON.stringify(p.up.roles).match(/"id":"\\w+"/g):[],set:(p.set||[]).map(x=>x[0].join('.')),del:Object.keys(p.del||{}),unset:(p.unset||[]).length}})()`);
+    assert.deepEqual(sent, { up: ['roles'], ids: ['"id":"lab"', '"id":"shipping"'], set: ['_roles2'], del: [], unset: 0 }) },
+  async 'brightness follows the device until someone picks'() {
+    assert.equal(await ev(`theme`), 'auto'); await setup(); const mode = () => ev(`document.documentElement.dataset.theme`); for (const c of ['dark', 'light']) { await page.emulateMedia({ colorScheme: c }); await page.waitForFunction(c => document.documentElement.dataset.theme === c, c) }
+    await page.click('#themeDesk [data-t="dark"]'); assert.equal(await mode(), 'dark'); assert.equal(await ev(`document.querySelector('#themeDesk [aria-pressed="true"]').textContent`), 'Dark'); await page.click('#themeDesk [data-t="auto"]'); assert.equal(await mode(), 'light') },
   async 'a cidery that buys its juice gets the intake page without fruit'() {
     await setup(); await ev(`db.facility.press=false;save();nav('intake')`); const t = await ev(`document.querySelector('#main').textContent+document.querySelector('#nav').textContent`); assert.match(t, /Juice intake/); assert.doesNotMatch(t, /Weigh tags|Receive fruit/); await ev(`nav('compare')`); assert.equal(await ev('view.page'), 'today') },
   async 'shipping says what is ready, and ships without prices'() {

@@ -121,8 +121,8 @@ module.exports = {
   // maintenance and office
   equipment: async s => { await s.go('equipment'); },
   'qa-look': async s => { await s.go('qa'); await s.hl('.flagrow .btn'); await s.run(() => scrollTo(0, 0)); },
-  'dock-out': async s => { await s.go('shipping'); await s.hl('[data-act="shipSO"]'); await s.run(() => scrollTo(0, 0)); },
-  'dock-in': async s => { await s.go('shipping', null, 'in'); await s.hl('[data-act="receiveStock"]'); await s.run(() => scrollTo(0, 0)); },
+  'ship-out': async s => { await s.go('shipping'); await s.hl('[data-act="shipSO"]'); await s.run(() => scrollTo(0, 0)); },
+  'ship-in': async s => { await s.go('shipping', null, 'in'); await s.hl('[data-act="receiveStock"]'); await s.run(() => scrollTo(0, 0)); },
   'so-page': async s => { await s.go('so', 'so3'); await s.hl('[data-act="shipSO"]'); await s.run(() => scrollTo(0, 0)); },
   ttb: async s => { await s.go('ttb'); },
 };

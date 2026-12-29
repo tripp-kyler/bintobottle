@@ -25,13 +25,15 @@ Everyone signs in with their own email, so the app knows who logged each reading
 
 ## Pick what each role can do
 
-Bin to Bottle starts with five roles:
+Bin to Bottle starts with seven roles:
 
 - **Owner / admin:** everything, including users and roles.
 - **Cider maker:** runs production and assigns work.
 - **Cellar lead:** runs the press pad and the cellar crew.
 - **Cellar crew:** scans bins, logs readings, completes their own work orders.
 - **Office / sales:** orders, bills of lading, contacts and TTB.
+- **Lab:** records lab results and readings, rates lots and puts stock on hold. Sees the cellar, runs and intake without changing them.
+- **Shipping:** loads and ships orders, receives supplies and prints bills of lading. Sees no prices, and none of the cellar or lab pages.
 
 Each role has a level for every area of the app: **No access**, **View**, **Their own** (only work assigned to them) or **Full**. Open the **Roles and permissions** tab and change a level right in the table. It takes effect for everyone in that role.
 
@@ -41,10 +43,10 @@ To make a new role, tap **Add role**, name it, say what it's for, pick an existi
 
 > **Important:** Only owners, admins and roles with **Full** access to Users and roles can add people or change roles. The database checks this too, not just the app. The other levels decide what people see and can tap in the app; they aren't meant to keep something secret from a person who can sign in.
 
-Under the levels, **What each role sees in the menu** shows the result. Two areas are worth a look for a bigger crew:
+Under the levels, **What each role sees in the menu** shows the result. Two areas have a role made for them:
 
-- **QA and lab:** the lab page. The cellar crew doesn't see it unless you turn it on. **Full** also lets someone record lab results and put stock on hold.
-- **Shipping and receiving:** orders to load, deliveries due in and bills of lading, without prices. A dock role can have this and no access to Orders.
+- **QA and lab:** the lab page. The cellar crew doesn't see it unless you turn it on; the Lab role has it. **Full** also lets someone record lab results and put stock on hold.
+- **Shipping and receiving:** orders to load, deliveries due in and bills of lading, without prices. The Shipping role has this and no access to Orders.
 
 ## Send work to the right person
 
