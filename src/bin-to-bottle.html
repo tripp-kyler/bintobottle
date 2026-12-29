@@ -6,13 +6,13 @@
 <style>
 /* Layout: a plant-floor control sheet. Square corners, ruled lines, a dark rail grouped by department (home, production,
    quality, warehouse, office, manage). On phones the rail becomes a sticky strip with a Menu button that opens the groups.
-   Colors here are the default theme (Steel); LOOKS in the script holds every theme and sets these same names. */
+   Colors here are the default theme (Tokyo Night); LOOKS in the script holds every theme and sets these same names. */
 :root{
-  --bg:#EEF1F4; --surface:#FFFFFF; --surface-2:#E3E8ED; --ink:#14191F; --muted:#4D5966; --line:#C4CCD4;
-  --accent:#2B5284; --accent-ink:#FFFFFF; --accent-soft:#DFE8F2; --brass:#8A5A00; --mark:#8FB0D6;
-  --rail:#171C23; --rail-2:#2C3744; --rail-ink:#F2F5F8; --rail-muted:#A9B4C0; --rail-on:#FFFFFF; --rail-line:#333E4A;
-  --ok:#1E7443; --ok-soft:#DCEFE3; --warn:#8A5000; --warn-soft:#FBE9C6; --bad:#B42318; --bad-soft:#FBE1DE;
-  --cider-white:#E0AA35; --cider-red:#B4632A; --cider-rose:#DF8389; --cider-clear:#BFE3D6; --foam:#FFF8E4; --glass-line:#7C8894; --paper:#FFFFFF;
+  --bg:#E6E7ED; --surface:#F6F7FB; --surface-2:#DADCE6; --ink:#343B58; --muted:#4C5373; --line:#B7BBCD;
+  --accent:#2959AA; --accent-ink:#FFFFFF; --accent-soft:#D6E0F4; --brass:#8A5A00; --mark:#BB9AF7;
+  --rail:#1A1B26; --rail-2:#2F354F; --rail-ink:#C0CAF5; --rail-muted:#8F98C2; --rail-on:#FFFFFF; --rail-line:#2F354F;
+  --ok:#385F0D; --ok-soft:#DDE8CC; --warn:#7A4C0C; --warn-soft:#F1E3C8; --bad:#A02F47; --bad-soft:#F3DBE0;
+  --cider-white:#E0AA35; --cider-red:#B4632A; --cider-rose:#DF8389; --cider-clear:#BFE3D6; --foam:#FFF8E4; --glass-line:#7C8894; --paper:#F6F7FB;
   --shadow:none; --pop:0 10px 28px -10px rgba(0,0,0,.45);
   --f-display:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;
   --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -20,7 +20,7 @@
   --r:2px;
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#0E1216; --surface:#171D23; --surface-2:#212931; --ink:#E8EDF2; --muted:#9BA8B5; --line:#36424E; --accent:#8FB3DC; --accent-ink:#0C1B2C; --accent-soft:#1D3047; --rail:#090C0F; color-scheme:dark}}
+  --bg:#1A1B26; --surface:#24283B; --surface-2:#2C3148; --ink:#C0CAF5; --muted:#9AA5CE; --line:#3B4261; --accent:#7AA2F7; --accent-ink:#15161E; --accent-soft:#283457; --rail:#16161E; --rail-2:#292E42; --rail-ink:#C0CAF5; --rail-muted:#8089B3; --rail-on:#FFFFFF; --rail-line:#292E42; --mark:#BB9AF7; --ok:#9ECE6A; --ok-soft:#26352F; --warn:#E0AF68; --warn-soft:#3A3230; --bad:#F7768E; --bad-soft:#3D2A3B; --brass:#E0AF68; --glass-line:#737AA2; --paper:#24283B; color-scheme:dark}}
 
 html,body{height:100%}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--f-body)}
@@ -1316,6 +1316,11 @@ const LOOK_KEYS=['bg','surface','surface-2','ink','muted','line','accent','accen
 const STATUS={light:{ok:'#1E7443','ok-soft':'#DCEFE3',warn:'#8A5000','warn-soft':'#FBE9C6',bad:'#B42318','bad-soft':'#FBE1DE',brass:'#8A5A00','glass-line':'#7C8894'},
   dark:{ok:'#7DBE97','ok-soft':'#182F22',warn:'#D9AE6B','warn-soft':'#352A17',bad:'#E58F86','bad-soft':'#3B1F1D',brass:'#D9AE6B','glass-line':'#8C9A96'}};
 const LOOKS={
+  // Tokyo Night, the code editor theme, with its own green, amber and red. Its comment gray is too faint for labels, so muted text uses a lighter one.
+  tokyo:{name:'Tokyo Night',desc:'Ink navy with soft blue and violet. Made for dark.',
+    light:'#E6E7ED #F6F7FB #DADCE6 #343B58 #4C5373 #B7BBCD #2959AA #FFFFFF #D6E0F4 #1A1B26 #2F354F #C0CAF5 #8F98C2 #FFFFFF #2F354F #BB9AF7',
+    dark:'#1A1B26 #24283B #2C3148 #C0CAF5 #9AA5CE #3B4261 #7AA2F7 #15161E #283457 #16161E #292E42 #C0CAF5 #8089B3 #FFFFFF #292E42 #BB9AF7',
+    status:{light:{ok:'#385F0D','ok-soft':'#DDE8CC',warn:'#7A4C0C','warn-soft':'#F1E3C8',bad:'#A02F47','bad-soft':'#F3DBE0'},dark:{ok:'#9ECE6A','ok-soft':'#26352F',warn:'#E0AF68','warn-soft':'#3A3230',bad:'#F7768E','bad-soft':'#3D2A3B',brass:'#E0AF68','glass-line':'#737AA2'}}},
   steel:{name:'Steel',desc:'Cool gray with slate blue.',
     light:'#EEF1F4 #FFFFFF #E3E8ED #14191F #4D5966 #C4CCD4 #2B5284 #FFFFFF #DFE8F2 #171C23 #2C3744 #F2F5F8 #A9B4C0 #FFFFFF #333E4A #8FB0D6',
     dark:'#0E1216 #171D23 #212931 #E8EDF2 #9BA8B5 #36424E #8FB3DC #0C1B2C #1D3047 #090C0F #232C36 #F2F5F8 #A9B4C0 #FFFFFF #2A333D #8FB0D6'},
@@ -1328,11 +1333,6 @@ const LOOKS={
   orchard:{name:'Orchard',desc:'Sage green on pale lichen.',
     light:'#F1F3EC #FFFFFF #E4E9DA #1A1F14 #545D48 #C7CEBA #4A5F33 #FFFFFF #E5EBDA #1E2618 #38462B #F3F6EC #B3BFA3 #FFFFFF #3A4A2A #AEBF98',
     dark:'#10140C #191F13 #232B1A #EBF0E3 #A2AD93 #3A452E #A9BC92 #18200F #2B3820 #0B0E08 #26321A #F3F6EC #B3BFA3 #FFFFFF #2C371F #AEBF98'},
-  // Tokyo Night, the code editor theme, with its own green, amber and red. Its comment gray is too faint for labels, so muted text uses a lighter one.
-  tokyo:{name:'Tokyo Night',desc:'Ink navy with soft blue and violet. Made for dark.',
-    light:'#E6E7ED #F6F7FB #DADCE6 #343B58 #4C5373 #B7BBCD #2959AA #FFFFFF #D6E0F4 #1A1B26 #2F354F #C0CAF5 #8F98C2 #FFFFFF #2F354F #BB9AF7',
-    dark:'#1A1B26 #24283B #2C3148 #C0CAF5 #9AA5CE #3B4261 #7AA2F7 #15161E #283457 #16161E #292E42 #C0CAF5 #8089B3 #FFFFFF #292E42 #BB9AF7',
-    status:{light:{ok:'#385F0D','ok-soft':'#DDE8CC',warn:'#7A4C0C','warn-soft':'#F1E3C8',bad:'#A02F47','bad-soft':'#F3DBE0'},dark:{ok:'#9ECE6A','ok-soft':'#26352F',warn:'#E0AF68','warn-soft':'#3A3230',bad:'#F7768E','bad-soft':'#3D2A3B',brass:'#E0AF68','glass-line':'#737AA2'}}},
   copper:{name:'Copper',desc:'Aged copper and warm brown.',
     light:'#F5F1EE #FFFFFF #EBE3DD #211A16 #65574E #D4C7BD #7C4A33 #FFFFFF #F2E5DC #2A1D16 #4A3325 #F9F3EF #C7B3A6 #FFFFFF #52392A #D2A88F',
     dark:'#14100D #1E1814 #2A221C #F2EAE4 #B3A397 #463A30 #D3A68C #28140A #40291D #0E0A08 #36271D #F9F3EF #C7B3A6 #FFFFFF #3A2B21 #D2A88F'},
@@ -1345,7 +1345,7 @@ const TYPES={plex:{name:'Plex',display:'"IBM Plex Sans Condensed","Arial Narrow"
 const lookVars=(k,mode)=>({...STATUS[mode],...(LOOKS[k].status||{})[mode],...Object.fromEntries(LOOKS[k][mode].split(' ').map((c,i)=>[LOOK_KEYS[i],c]))});
 // Follows the phone or computer's light/dark setting unless someone picks Light or Dark. All three choices stay on the device.
 const stored=(k,ok,d)=>{try{const v=localStorage.getItem(k);return ok(v)?v:d}catch(e){return d}};
-let theme=stored(THEME_KEY,v=>['auto','light','dark'].includes(v),'auto'),look=stored(LOOK_KEY,v=>Object.hasOwn(LOOKS,v),'steel'),typeface=stored(TYPE_KEY,v=>Object.hasOwn(TYPES,v),'plex');
+let theme=stored(THEME_KEY,v=>['auto','light','dark'].includes(v),'auto'),look=stored(LOOK_KEY,v=>Object.hasOwn(LOOKS,v),'tokyo'),typeface=stored(TYPE_KEY,v=>Object.hasOwn(TYPES,v),'plex');
 const darkMQ=typeof matchMedia==='function'?matchMedia('(prefers-color-scheme: dark)'):null;
 function applyTheme(){if(!rootEl||!rootEl.setAttribute||!rootEl.style)return;
   const dark=theme==='dark'||(theme==='auto'&&(hostTheme?hostTheme==='dark':!!(darkMQ&&darkMQ.matches))),v=lookVars(look,dark?'dark':'light');

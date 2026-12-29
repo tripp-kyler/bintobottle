@@ -130,9 +130,9 @@ const tests = {
     const bad = await ev(`(()=>{const L_=h=>{const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(x=>x<=.03928?x/12.92:((x+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2]},cr=(a,b)=>{const x=L_(a),y=L_(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)},out=[];
       for(const k in LOOKS)for(const m of['light','dark']){const v=lookVars(k,m);if(Object.values(v).some(c=>!/^#[0-9A-F]{6}$/i.test(c||'')))out.push(k+' '+m+' is missing a color');
         for(const[a,b]of[['ink','bg'],['ink','surface'],['ink','surface-2'],['ink','accent-soft'],['ink','warn-soft'],['ink','bad-soft'],['muted','bg'],['muted','surface'],['muted','surface-2'],['accent','surface'],['accent','bg'],['accent','accent-soft'],['accent-ink','accent'],['ok','ok-soft'],['warn','warn-soft'],['warn','surface'],['bad','bad-soft'],['bad','surface'],['rail-ink','rail'],['rail-muted','rail'],['rail-on','rail-2'],['rail','mark'],['warn','warn-soft']])if(cr(v[a],v[b])<4.5)out.push([k,m,a,b,cr(v[a],v[b]).toFixed(2)].join(' '))}return out})()`);
-    assert.deepEqual(bad, []);
+    assert.deepEqual(bad, []); assert.equal(await ev('look'), 'tokyo', 'the theme people start with');
     await act('setLook', { t: 'copper' }); await act('setTheme', { t: 'dark' }); assert.equal(await ev(`getComputedStyle(document.body).backgroundColor`), 'rgb(20, 16, 13)');
-    await act('setLook', { t: 'nope' }); assert.equal(await ev('look'), 'copper'); await act('setLook', { t: 'steel' }); await act('setTheme', { t: 'auto' }) },
+    await act('setLook', { t: 'nope' }); assert.equal(await ev('look'), 'copper'); await act('setLook', { t: 'tokyo' }); await act('setTheme', { t: 'auto' }) },
   async 'a lot takes the color of what is in it'() {
     const hsl = h => { const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255), M = Math.max(r, g, b), m = Math.min(r, g, b), d = M - m; return { l: (M + m) / 2, h: !d ? 0 : ((M === r ? (g - b) / d : M === g ? 2 + (b - r) / d : 4 + (r - g) / d) * 60 + 360) % 360 } };
     const hue = async (id, date) => hsl(await ev(`GEN++,lotHue(L('${id}')${date ? `,'${date}'` : ''})`)), gold = x => x.h > 35 && x.h < 50, purple = x => x.h > 270 && x.h < 325 && x.l < 0.45;

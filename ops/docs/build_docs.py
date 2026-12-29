@@ -91,9 +91,9 @@ def md(text):
 
 
 CSS = """
-:root{--bg:#EEF1F4;--surface:#fff;--ink:#14191F;--muted:#4D5966;--line:#C4CCD4;--accent:#2B5284;--accent-ink:#fff;--accent-soft:#DFE8F2;--warn:#8A5000;--warn-soft:#FBE9C6;--rail:#171C23;
+:root{--bg:#E6E7ED;--surface:#F6F7FB;--ink:#343B58;--muted:#4C5373;--line:#B7BBCD;--accent:#2959AA;--accent-ink:#FFFFFF;--accent-soft:#D6E0F4;--warn:#7A4C0C;--warn-soft:#F1E3C8;--rail:#1A1B26;
  --f-display:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;--f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-@media (prefers-color-scheme:dark){:root{--bg:#0E1216;--surface:#171D23;--ink:#E8EDF2;--muted:#9BA8B5;--line:#36424E;--accent:#8FB3DC;--accent-ink:#0C1B2C;--accent-soft:#1D3047;--warn:#F0AE4A;--warn-soft:#382A10;--rail:#090C0F}}
+@media (prefers-color-scheme:dark){:root{--bg:#1A1B26;--surface:#24283B;--ink:#C0CAF5;--muted:#9AA5CE;--line:#3B4261;--accent:#7AA2F7;--accent-ink:#15161E;--accent-soft:#283457;--warn:#E0AF68;--warn-soft:#3A3230;--rail:#16161E}}
 *{box-sizing:border-box}html,body{margin:0}body{background:var(--bg);color:var(--ink);font:17px/1.6 var(--f-body)}
 a{color:var(--accent)}header.top{background:var(--rail);color:#F2F5F8;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:2}
 header.top b{font:700 1.2rem/1 var(--f-display);}header.top small{display:block;color:#A9B4C0;font-size:.8rem}
@@ -112,7 +112,7 @@ code{font-size:.9em;background:var(--accent-soft);padding:1px 6px;border-radius:
 .card b{color:var(--ink)}.card span{color:var(--muted);font-size:.9rem}.pn{display:flex;justify-content:space-between;gap:12px;margin-top:40px;flex-wrap:wrap}
 footer{max-width:820px;margin:0 auto;padding:0 18px 40px;color:var(--muted);font-size:.85rem}
 @media print{header.top,.try,.pn,.noprint{display:none!important}body{background:#fff;color:#000;font-size:12pt}main{max-width:none;padding:0}
- .guide-print{break-before:page}figure img{max-width:2.6in;box-shadow:none}ol.steps>li::before{background:#2B5284;-webkit-print-color-adjust:exact;print-color-adjust:exact}a{color:#000;text-decoration:none}}
+ .guide-print{break-before:page}figure img{max-width:2.6in;box-shadow:none}ol.steps>li::before{background:#2959AA;-webkit-print-color-adjust:exact;print-color-adjust:exact}a{color:#000;text-decoration:none}}
 """
 
 
