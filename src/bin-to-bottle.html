@@ -1328,6 +1328,11 @@ const LOOKS={
   orchard:{name:'Orchard',desc:'Sage green on pale lichen.',
     light:'#F1F3EC #FFFFFF #E4E9DA #1A1F14 #545D48 #C7CEBA #4A5F33 #FFFFFF #E5EBDA #1E2618 #38462B #F3F6EC #B3BFA3 #FFFFFF #3A4A2A #AEBF98',
     dark:'#10140C #191F13 #232B1A #EBF0E3 #A2AD93 #3A452E #A9BC92 #18200F #2B3820 #0B0E08 #26321A #F3F6EC #B3BFA3 #FFFFFF #2C371F #AEBF98'},
+  // Tokyo Night, the code editor theme, with its own green, amber and red. Its comment gray is too faint for labels, so muted text uses a lighter one.
+  tokyo:{name:'Tokyo Night',desc:'Ink navy with soft blue and violet. Made for dark.',
+    light:'#E6E7ED #F6F7FB #DADCE6 #343B58 #4C5373 #B7BBCD #2959AA #FFFFFF #D6E0F4 #1A1B26 #2F354F #C0CAF5 #8F98C2 #FFFFFF #2F354F #BB9AF7',
+    dark:'#1A1B26 #24283B #2C3148 #C0CAF5 #9AA5CE #3B4261 #7AA2F7 #15161E #283457 #16161E #292E42 #C0CAF5 #8089B3 #FFFFFF #292E42 #BB9AF7',
+    status:{light:{ok:'#385F0D','ok-soft':'#DDE8CC',warn:'#7A4C0C','warn-soft':'#F1E3C8',bad:'#A02F47','bad-soft':'#F3DBE0'},dark:{ok:'#9ECE6A','ok-soft':'#26352F',warn:'#E0AF68','warn-soft':'#3A3230',bad:'#F7768E','bad-soft':'#3D2A3B',brass:'#E0AF68','glass-line':'#737AA2'}}},
   copper:{name:'Copper',desc:'Aged copper and warm brown.',
     light:'#F5F1EE #FFFFFF #EBE3DD #211A16 #65574E #D4C7BD #7C4A33 #FFFFFF #F2E5DC #2A1D16 #4A3325 #F9F3EF #C7B3A6 #FFFFFF #52392A #D2A88F',
     dark:'#14100D #1E1814 #2A221C #F2EAE4 #B3A397 #463A30 #D3A68C #28140A #40291D #0E0A08 #36271D #F9F3EF #C7B3A6 #FFFFFF #3A2B21 #D2A88F'},
@@ -1337,7 +1342,7 @@ const LOOKS={
 const TYPES={plex:{name:'Plex',display:'"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif',body:'"IBM Plex Sans",system-ui,sans-serif'},
   barlow:{name:'Barlow',display:'"Barlow Condensed","Arial Narrow",system-ui,sans-serif',body:'"Barlow",system-ui,sans-serif'},
   device:{name:'Device font',display:'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',body:'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'}};
-const lookVars=(k,mode)=>({...STATUS[mode],...Object.fromEntries(LOOKS[k][mode].split(' ').map((c,i)=>[LOOK_KEYS[i],c]))});
+const lookVars=(k,mode)=>({...STATUS[mode],...(LOOKS[k].status||{})[mode],...Object.fromEntries(LOOKS[k][mode].split(' ').map((c,i)=>[LOOK_KEYS[i],c]))});
 // Follows the phone or computer's light/dark setting unless someone picks Light or Dark. All three choices stay on the device.
 const stored=(k,ok,d)=>{try{const v=localStorage.getItem(k);return ok(v)?v:d}catch(e){return d}};
 let theme=stored(THEME_KEY,v=>['auto','light','dark'].includes(v),'auto'),look=stored(LOOK_KEY,v=>Object.hasOwn(LOOKS,v),'steel'),typeface=stored(TYPE_KEY,v=>Object.hasOwn(TYPES,v),'plex');
