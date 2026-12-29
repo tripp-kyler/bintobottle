@@ -172,7 +172,7 @@
  },
  {
   "id": "shipping-receiving",
-  "title": "Run the dock",
+  "title": "Ship and receive",
   "role": "office",
   "minutes": 5,
   "summary": "See which orders are ready to load, ship them, and check in what is due.",
